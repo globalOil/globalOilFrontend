@@ -134,6 +134,16 @@ export const SIDEBAR_NAVIGATION = [
     permissionsAny: ['empresas.ver'],
   },
   {
+    id: 'my-company',
+    label: 'Mi empresa',
+    href: '/mi-empresa',
+    compactHref: '/mi-empresa',
+    compactLabel: 'Mi empresa',
+    icon: Building2,
+    roles: [ROLE.ADMIN, ROLE.EMPRESA],
+    permissionsAny: ['empresas.ver'],
+  },
+  {
     id: 'security',
     label: 'Seguridad y accesos',
     href: '/seguridad',

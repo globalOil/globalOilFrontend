@@ -296,7 +296,7 @@ const LaboratorioLotesPage = () => {
               <input type="datetime-local" value={form.fecha_recepcion} onChange={(e) => setForm((prev) => ({ ...prev, fecha_recepcion: e.target.value }))} className="input-dark" />
             </Field>
             <Field label="Condiciones de entrega">
-              <textarea value={form.condiciones_entrega} onChange={(e) => setForm((prev) => ({ ...prev, condiciones_entrega: e.target.value }))} className="input-dark min-h-[90px]" placeholder="Ej: envases sellados, muestra completa, sin fugas..." />
+              <textarea value={form.condiciones_entrega} onChange={(e) => setForm((prev) => ({ ...prev, condiciones_entrega: e.target.value }))} className="input-dark min-h-[90px]" placeholder="Describa las condiciones de entrega" />
             </Field>
             <Field label="Observaciones">
               <textarea value={form.observaciones} onChange={(e) => setForm((prev) => ({ ...prev, observaciones: e.target.value }))} className="input-dark min-h-[90px]" placeholder="Notas internas del laboratorio" />

@@ -10,6 +10,8 @@ import PageHeader from '@shared/ui/PageHeader';
 function EditCompany() {
   const router = useRouter();
   const { id } = router.query;
+  const isOwnCompany = router.query.from === 'my-company';
+  const returnHref = isOwnCompany ? '/mi-empresa' : '/managment-companies';
   const [loading, setLoading] = useState(false);
   const [initialLoad, setInitialLoad] = useState(true);
   const [formData, setFormData] = useState({ nombre: '', nit: '', direccion: '', telefono: '', email: '', is_active: true });
@@ -29,13 +31,13 @@ function EditCompany() {
         });
       } catch (error) {
         toast.error('Error al cargar compañía: ' + (error.response?.data?.message || error.message));
-        router.push('/managment-companies');
+        router.push(returnHref);
       } finally {
         setInitialLoad(false);
       }
     };
     fetchCompany();
-  }, [id, router]);
+  }, [id, router, returnHref]);
 
   const handleChange = (event) => {
     const { name, value, type, checked } = event.target;
@@ -48,9 +50,13 @@ function EditCompany() {
     try {
       if (!formData.nombre.trim()) throw new Error('El nombre es requerido');
       if (!formData.nit.trim()) throw new Error('El NIT es requerido');
-      await companiesService.patch(id, formData);
+      // A company administrator can maintain its profile, but cannot change
+      // its own lifecycle state.
+      const companyData = { ...formData };
+      delete companyData.is_active;
+      await companiesService.patch(id, isOwnCompany ? companyData : formData);
       toast.success('Compañía actualizada correctamente');
-      router.push('/managment-companies');
+      router.push(returnHref);
     } catch (error) {
       toast.error(error.response?.data?.message || error.message || 'Error al actualizar compañía');
     } finally {
@@ -63,15 +69,15 @@ function EditCompany() {
   return (
     <main className="go-page">
       <div className="go-shell max-w-[1080px]">
-        <button className="go-back" type="button" onClick={() => router.push('/managment-companies')}>
-          <ArrowLeft className="h-4 w-4" /> Volver a empresas
+        <button className="go-back" type="button" onClick={() => router.push(returnHref)}>
+          <ArrowLeft className="h-4 w-4" /> {isOwnCompany ? 'Volver a mi empresa' : 'Volver a empresas'}
         </button>
         <PageHeader
           title="Editar empresa"
           subtitle="Actualice la información operativa y de contacto de la empresa."
           actions={(
             <div className="flex gap-2">
-              <button className="go-ghost" type="button" onClick={() => router.push('/managment-companies')} disabled={loading}>Cancelar</button>
+              <button className="go-ghost" type="button" onClick={() => router.push(returnHref)} disabled={loading}>Cancelar</button>
               <button className="go-primary" type="submit" form="company-edit-form" disabled={loading}>
                 <Save className="h-4 w-4" /> {loading ? 'Guardando...' : 'Guardar cambios'}
               </button>
@@ -94,18 +100,20 @@ function EditCompany() {
             <label>Correo<input type="email" name="email" value={formData.email} onChange={handleChange} /></label>
           </div>
 
-          <div className="go-section mt-6">
-            <div className="go-section-head mb-0">
-              <div>
-                <h2>Estado de la empresa</h2>
-                <p>Una empresa inactiva no estará disponible para nuevas asignaciones.</p>
+          {!isOwnCompany ? (
+            <div className="go-section mt-6">
+              <div className="go-section-head mb-0">
+                <div>
+                  <h2>Estado de la empresa</h2>
+                  <p>Una empresa inactiva no estará disponible para nuevas asignaciones.</p>
+                </div>
+                <label className="!flex-row items-center gap-3 !text-sm !font-medium">
+                  <input className="!h-4 !min-h-0 !w-4 accent-[var(--go-red)]" type="checkbox" name="is_active" checked={formData.is_active} onChange={handleChange} />
+                  Empresa activa
+                </label>
               </div>
-              <label className="!flex-row items-center gap-3 !text-sm !font-medium">
-                <input className="!h-4 !min-h-0 !w-4 accent-[var(--go-red)]" type="checkbox" name="is_active" checked={formData.is_active} onChange={handleChange} />
-                Empresa activa
-              </label>
             </div>
-          </div>
+          ) : null}
         </form>
       </div>
     </main>

@@ -566,7 +566,7 @@ const EditMachine = () => {
                   onChange={handleChange}
                   className="w-full px-4 py-2 bg-[#141518] border border-[#353940] rounded-md text-white focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent"
                   required
-                  placeholder="Ej: Compresor Principal"
+                  placeholder="Nombre de la máquina"
                 />
               </div>
 
@@ -582,7 +582,7 @@ const EditMachine = () => {
                   onChange={handleChange}
                   className="w-full px-4 py-2 bg-[#141518] border border-[#353940] rounded-md text-white focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent"
                   required
-                  placeholder="Ej: EQ-001"
+                  placeholder="Código de la máquina"
                 />
               </div>
 
@@ -597,7 +597,7 @@ const EditMachine = () => {
                   value={formData.numero_serie}
                   onChange={handleChange}
                   className="w-full px-4 py-2 bg-[#141518] border border-[#353940] rounded-md text-white focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent"
-                  placeholder="Ej: SN123456789"
+                  placeholder="Número de serie"
                 />
               </div>
 
@@ -679,8 +679,8 @@ const EditMachine = () => {
                 {editingPointId && <button type="button" onClick={resetPointForm} className="inline-flex items-center gap-1 text-sm text-[#cdd2dc] hover:text-white"><X size={15} /> Cancelar edición</button>}
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div><label className="block text-sm font-medium text-white mb-2">Nombre *</label><input name="nombre" value={pointForm.nombre} onChange={handlePointChange} placeholder="Ej: Reductor lado entrada" className="w-full px-4 py-2 bg-[#141518] border border-[#353940] rounded-md text-white" /></div>
-                <div><label className="block text-sm font-medium text-white mb-2">Código del punto</label><input name="codigo" value={pointForm.codigo} onChange={handlePointChange} placeholder="Ej: PM-RED-01" className="w-full px-4 py-2 bg-[#141518] border border-[#353940] rounded-md text-white" /></div>
+                <div><label className="block text-sm font-medium text-white mb-2">Nombre *</label><input name="nombre" value={pointForm.nombre} onChange={handlePointChange} placeholder="Nombre del punto de medida" className="w-full px-4 py-2 bg-[#141518] border border-[#353940] rounded-md text-white" /></div>
+                <div><label className="block text-sm font-medium text-white mb-2">Código del punto</label><input name="codigo" value={pointForm.codigo} onChange={handlePointChange} placeholder="Código del punto de medida" className="w-full px-4 py-2 bg-[#141518] border border-[#353940] rounded-md text-white" /></div>
                 <div><label className="block text-sm font-medium text-white mb-2">Lubricante predeterminado</label><select name="lubricante_catalogo" value={pointForm.lubricante_catalogo} onChange={handlePointChange} className="w-full px-4 py-2 bg-[#141518] border border-[#353940] rounded-md text-white"><option value="">Sin lubricante de catálogo</option>{lubricants.map((item) => <option key={item.id} value={item.id}>{item.fabricante} · {item.referencia}</option>)}</select><div className="mt-2 grid grid-cols-2 gap-2"><input name="lubricante_fabricante" value={pointForm.lubricante_fabricante} onChange={handlePointChange} placeholder="Nuevo: fabricante" className="w-full px-3 py-2 bg-[#141518] border border-[#353940] rounded-md text-white text-sm" /><input name="lubricante_referencia" value={pointForm.lubricante_referencia} onChange={handlePointChange} placeholder="Nueva: referencia / marca" className="w-full px-3 py-2 bg-[#141518] border border-[#353940] rounded-md text-white text-sm" /></div><p className="mt-1 text-xs text-gray-500">Si no existe, complete ambos campos: se crea y se asigna a este punto.</p></div>
                 <div><label className="block text-sm font-medium text-white mb-2">Frecuencia de cambio</label><div className="grid grid-cols-[1fr_130px] gap-2"><input type="number" min="0" name="frecuencia_cambio" value={pointForm.frecuencia_cambio} onChange={handlePointChange} className="w-full px-4 py-2 bg-[#141518] border border-[#353940] rounded-md text-white" /><select name="unidad_frecuencia_cambio" value={pointForm.unidad_frecuencia_cambio} onChange={handlePointChange} className="px-3 py-2 bg-[#141518] border border-[#353940] rounded-md text-white"><option value="horas">Horas</option><option value="días">Días</option><option value="meses">Meses</option></select></div></div>
                 <div><label className="block text-sm font-medium text-white mb-2">Frecuencia de análisis</label><div className="grid grid-cols-[1fr_130px] gap-2"><input type="number" min="0" name="frecuencia_analisis" value={pointForm.frecuencia_analisis} onChange={handlePointChange} className="w-full px-4 py-2 bg-[#141518] border border-[#353940] rounded-md text-white" /><select name="unidad_frecuencia_analisis" value={pointForm.unidad_frecuencia_analisis} onChange={handlePointChange} className="px-3 py-2 bg-[#141518] border border-[#353940] rounded-md text-white"><option value="horas">Horas</option><option value="días">Días</option><option value="meses">Meses</option></select></div></div>

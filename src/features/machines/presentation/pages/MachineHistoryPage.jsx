@@ -12,6 +12,8 @@ import {
 import { toast } from 'react-toastify';
 
 import { machinesService } from '@features/machines/infrastructure/machinesService';
+import { isGlobalUser } from '@features/auth/application/sessionAccess';
+import { useAuth } from '@features/auth/presentation/context/AuthContext';
 import PageHeader from '@shared/ui/PageHeader';
 import MetricStrip from '@shared/ui/MetricStrip';
 import DataTable from '@shared/ui/DataTable';
@@ -51,22 +53,33 @@ function historyKey(row) {
   return `${row.date || ''}|${sourceOrder(row.sourceOrder)}|${row.sampleId || ''}`;
 }
 
+const LINES_PER_CHART_PAGE = 5;
+
+function isIso4406Row(row) {
+  return String(row.testName || '').startsWith('NIVEL_CONTAMINACION - ');
+}
+
 function buildSeries(rows) {
   const groups = new Map();
   rows.forEach((row) => {
-    if (!groups.has(row.seriesId)) {
-      groups.set(row.seriesId, {
-        id: row.seriesId,
+    // ISO 4406 has three measurements (4 µm, 6 µm and 14 µm), but they are
+    // components of one contamination test—not three separate tests.
+    const compoundIso4406 = isIso4406Row(row);
+    const seriesId = compoundIso4406 ? `${row.testId}-iso4406` : row.seriesId;
+    if (!groups.has(seriesId)) {
+      groups.set(seriesId, {
+        id: seriesId,
         testId: row.testId,
         name: row.testName,
-        resultName: row.resultName,
-        fieldName: row.fieldName,
+        resultName: compoundIso4406 ? 'Código ISO 4406' : row.resultName,
+        fieldName: compoundIso4406 ? '4 µm · 6 µm · 14 µm' : row.fieldName,
         unit: row.unit,
         dataType: row.dataType,
+        compoundIso4406,
         rows: [],
       });
     }
-    groups.get(row.seriesId).rows.push(row);
+    groups.get(seriesId).rows.push(row);
   });
 
   return Array.from(groups.values()).map((group) => {
@@ -74,7 +87,10 @@ function buildSeries(rows) {
     const isExplicitCategory = ['booleano', 'boolean', 'escala', 'escala_ordinal', 'opcion', 'comentario', 'texto']
       .includes(String(group.dataType || '').toLowerCase());
     const type = !isExplicitCategory && orderedRows.some((row) => row.numeric !== null) ? 'numeric' : 'category';
-    const points = orderedRows.map((row, index) => ({
+    const rowsForPoints = group.compoundIso4406
+      ? Array.from(new Map(orderedRows.map((row) => [historyKey(row), row])).values())
+      : orderedRows;
+    const points = rowsForPoints.map((row, index) => ({
         name: formatDate(row.date),
         value: type === 'numeric' ? row.numeric : null,
         label: normalizeLabel(row.value),
@@ -85,9 +101,15 @@ function buildSeries(rows) {
     const linesByPoint = new Map();
     orderedRows.forEach((row) => {
       if (type !== 'numeric' || row.numeric === null) return;
-      const pointId = row.pointId || 'sin-punto';
-      if (!linesByPoint.has(pointId)) linesByPoint.set(pointId, { id: pointId, label: row.pointName || 'Sin punto de medición', rows: [] });
-      linesByPoint.get(pointId).rows.push(row);
+      const lineId = group.compoundIso4406
+        ? `${row.pointId || 'sin-punto'}|${row.fieldName || 'componente'}`
+        : (row.pointId || 'sin-punto');
+      const multiplePoints = new Set(orderedRows.map((item) => item.pointId || 'sin-punto')).size > 1;
+      const label = group.compoundIso4406
+        ? `${row.fieldName || 'Componente'}${multiplePoints ? ` · ${row.pointName || 'Sin punto de medición'}` : ''}`
+        : (row.pointName || 'Sin punto de medición');
+      if (!linesByPoint.has(lineId)) linesByPoint.set(lineId, { id: lineId, label, rows: [] });
+      linesByPoint.get(lineId).rows.push(row);
     });
     const lines = Array.from(linesByPoint.values());
     const chartRows = Array.from(new Map(orderedRows.map((row) => [historyKey(row), row])).values())
@@ -120,7 +142,7 @@ function buildSeries(rows) {
   }).filter((group) => group.points.length);
 }
 
-function HistoryPointPopover({ point, onClose, onOpenSample }) {
+function HistoryPointPopover({ point, onClose, onOpenSample, canViewInterpretation }) {
   if (!point?.row) return null;
   const { row, color, x, y } = point;
   return (
@@ -130,10 +152,10 @@ function HistoryPointPopover({ point, onClose, onOpenSample }) {
       <section>
         <b style={{ color }}>{row.pointName}{row.pointCode ? ` · ${row.pointCode}` : ''}</b>
         <span>Muestra: <strong>{row.sampleId}</strong></span>
-        <span>Resultado: {row.value ?? '-'}{row.unit ? ` ${row.unit}` : ''}</span>
+        <span>Resultado: {row.fieldName ? `${row.fieldName}: ` : ''}{row.value ?? '-'}{row.unit ? ` ${row.unit}` : ''}</span>
         <span>Estado: {row.status || 'Sin evaluar'}</span>
         <div>
-          <button type="button" onClick={() => onOpenSample(row)}>Interpretación</button>
+          {canViewInterpretation ? <button type="button" onClick={() => onOpenSample(row)}>Interpretación</button> : null}
           <button type="button" onClick={() => onOpenSample(row, 'report')}>Reporte</button>
         </div>
       </section>
@@ -141,11 +163,25 @@ function HistoryPointPopover({ point, onClose, onOpenSample }) {
   );
 }
 
-function TrendCard({ series, onOpenSample }) {
+function TrendCard({ series, onOpenSample, canViewInterpretation }) {
   const [selectedPoint, setSelectedPoint] = useState(null);
+  const [linePage, setLinePage] = useState(0);
   const subtitle = series.type === 'numeric'
-    ? `Numérico${series.unit ? ` · ${series.unit}` : ''}`
+    ? `${series.compoundIso4406 ? 'Prueba compuesta' : 'Numérico'}${series.unit ? ` · ${series.unit}` : ''}`
     : 'Historial categórico';
+  const totalLinePages = Math.max(1, Math.ceil(series.lines.length / LINES_PER_CHART_PAGE));
+  const pageStart = linePage * LINES_PER_CHART_PAGE;
+  const visibleLines = series.lines.slice(pageStart, pageStart + LINES_PER_CHART_PAGE);
+
+  useEffect(() => {
+    setLinePage((current) => Math.min(current, totalLinePages - 1));
+    setSelectedPoint(null);
+  }, [series.id, totalLinePages]);
+
+  const changeLinePage = (nextPage) => {
+    setSelectedPoint(null);
+    setLinePage(nextPage);
+  };
 
   return (
     <article className="trendCard">
@@ -163,8 +199,8 @@ function TrendCard({ series, onOpenSample }) {
             <CartesianGrid stroke="#30333b" />
             <XAxis dataKey="name" stroke="#aeb4c0" />
             <YAxis stroke="#aeb4c0" width={70} />
-            {series.lines.map((line, index) => {
-              const color = ['#ff3045', '#5ea8ff', '#d9a441', '#50bf87', '#ad7dff'][index % 5];
+            {visibleLines.map((line, index) => {
+              const color = ['#ff3045', '#5ea8ff', '#d9a441', '#50bf87', '#ad7dff'][(pageStart + index) % 5];
               return <Line key={line.id} type="monotone" dataKey={line.id} name={line.label} stroke={color} strokeWidth={2} connectNulls dot={(props) => {
                 const row = props.payload?.__samples?.[line.id];
                 if (!row) return null;
@@ -173,8 +209,18 @@ function TrendCard({ series, onOpenSample }) {
             })}
           </LineChart>
         </ResponsiveContainer>
-        <HistoryPointPopover point={selectedPoint} onClose={() => setSelectedPoint(null)} onOpenSample={onOpenSample} />
-        {series.lines.length > 1 ? <div className="trendLegend">{series.lines.map((line, index) => <span key={line.id}><i style={{ background: ['#ff3045', '#5ea8ff', '#d9a441', '#50bf87', '#ad7dff'][index % 5] }} />{line.label}</span>)}</div> : null}
+        <HistoryPointPopover point={selectedPoint} onClose={() => setSelectedPoint(null)} onOpenSample={onOpenSample} canViewInterpretation={canViewInterpretation} />
+        {series.lines.length > 1 ? <div className="trendLegend">{visibleLines.map((line, index) => <span key={line.id}><i style={{ background: ['#ff3045', '#5ea8ff', '#d9a441', '#50bf87', '#ad7dff'][(pageStart + index) % 5] }} />{line.label}</span>)}</div> : null}
+        {totalLinePages > 1 ? (
+          <nav className="trendLinePager" aria-label={`Puntos de medición de ${series.name}`}>
+            <span>Comparando {pageStart + 1}–{Math.min(pageStart + LINES_PER_CHART_PAGE, series.lines.length)} de {series.lines.length} puntos</span>
+            <div>
+              <button type="button" onClick={() => changeLinePage(linePage - 1)} disabled={linePage === 0}>Anterior</button>
+              <strong>{linePage + 1} / {totalLinePages}</strong>
+              <button type="button" onClick={() => changeLinePage(linePage + 1)} disabled={linePage === totalLinePages - 1}>Siguiente</button>
+            </div>
+          </nav>
+        ) : null}
       </div> : (
         <div className="categoryHistory">
           {series.points.map((point) => (
@@ -298,6 +344,8 @@ function buildRows(machines) {
 
 export default function MachineHistoryPage() {
   const router = useRouter();
+  const { user } = useAuth();
+  const canViewInterpretation = isGlobalUser(user);
   const [machines, setMachines] = useState([]);
   const [historyRows, setHistoryRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -422,7 +470,14 @@ export default function MachineHistoryPage() {
   ), [rows, machineFilter]);
 
   const pointOptions = useMemo(() => machines
-    .filter((machine) => !companyFilter || String(machine.empresa || machine.empresa_info?.id) === String(companyFilter))
+    // Once an equipment is selected, its points are the only valid choices.
+    // Before that, keep the company-wide list so a point can still be used
+    // as the entry filter and resolve its owning machine.
+    .filter((machine) => (
+      machineFilter
+        ? String(machine.id) === String(machineFilter)
+        : (!companyFilter || String(machine.empresa || machine.empresa_info?.id) === String(companyFilter))
+    ))
     .flatMap((machine) => (machine.puntos_muestreo || []).map((point) => ({
       id: String(point.id),
       machineId: String(machine.id),
@@ -430,7 +485,7 @@ export default function MachineHistoryPage() {
       label: `${point.nombre || 'Punto sin nombre'}${point.codigo ? ` · ${point.codigo}` : ''}`,
       machineLabel: machine.nombre || machine.codigo_equipo || `Máquina ${machine.id}`,
     })))
-    .sort((left, right) => left.label.localeCompare(right.label)), [machines, companyFilter]);
+    .sort((left, right) => left.label.localeCompare(right.label)), [machines, companyFilter, machineFilter]);
 
   const selectedPoint = pointOptions.find((point) => point.id === pointFilter);
 
@@ -545,7 +600,7 @@ export default function MachineHistoryPage() {
           Punto de medición
           <select value={pointFilter} onChange={(event) => selectPoint(event.target.value)} disabled={!pointOptions.length}>
             <option value="">{pointOptions.length ? 'Seleccione un punto (opcional)' : 'Sin puntos disponibles'}</option>
-            {pointOptions.map((point) => <option key={point.id} value={point.id}>{point.label} · {point.machineLabel}</option>)}
+            {pointOptions.map((point) => <option key={point.id} value={point.id}>{point.label}{machineFilter ? '' : ` · ${point.machineLabel}`}</option>)}
           </select>
         </label>
         <label>
@@ -601,7 +656,7 @@ export default function MachineHistoryPage() {
         </div>
         <div className="trendGrid">
           {trendSeries.length ? (
-            trendSeries.map((series) => <TrendCard key={series.id} series={series} onOpenSample={openSample} />)
+            trendSeries.map((series) => <TrendCard key={series.id} series={series} onOpenSample={openSample} canViewInterpretation={canViewInterpretation} />)
           ) : <p className="empty">No hay resultados históricos para los filtros seleccionados.</p>}
         </div>
       </section> : null}
@@ -626,11 +681,11 @@ export default function MachineHistoryPage() {
             { id: 'date', label: 'Fecha', render: (row) => formatDate(row.date) },
             { id: 'machineName', label: 'Máquina', mobileTitle: true },
             { id: 'pointName', label: 'Punto de medición', minWidth: 160 },
-            { id: 'sampleId', label: 'Muestra', render: (row) => <button type="button" className="historySampleLink" onClick={() => openSample(row)}>{row.sampleId}</button> },
+            { id: 'sampleId', label: 'Muestra', render: (row) => canViewInterpretation ? <button type="button" className="historySampleLink" onClick={() => openSample(row)}>{row.sampleId}</button> : row.sampleId },
             { id: 'testName', label: 'Prueba', minWidth: 180 },
             { id: 'value', label: 'Resultado', sortable: false, render: (row) => `${row.value ?? '-'}${row.unit ? ` ${row.unit}` : ''}` },
             { id: 'status', label: 'Estado', render: (row) => <span className="status">{row.status}</span> },
-            { id: 'actions', label: 'Ver', sortable: false, render: (row) => <span className="historyActions"><button type="button" onClick={() => openSample(row)} title="Ver interpretación y todas las pruebas"><BarChart3 size={15} /> Interpretación</button><button type="button" onClick={() => openSample(row, 'report')} title="Ver reporte de esta muestra"><FileText size={15} /> Reporte</button></span> },
+            { id: 'actions', label: 'Ver', sortable: false, render: (row) => <span className="historyActions">{canViewInterpretation ? <button type="button" onClick={() => openSample(row)} title="Ver interpretación y todas las pruebas"><BarChart3 size={15} /> Interpretación</button> : null}<button type="button" onClick={() => openSample(row, 'report')} title="Ver reporte de esta muestra"><FileText size={15} /> Reporte</button></span> },
           ]}
         />
         <PaginationBar
@@ -693,6 +748,12 @@ export default function MachineHistoryPage() {
         .trendLegend { display: flex; gap: 10px; flex-wrap: wrap; margin: 7px 0 0 4px; font-size: 10.5px; color: #aeb4be; }
         .trendLegend span { display: inline-flex; align-items: center; gap: 5px; }
         .trendLegend i { width: 7px; height: 7px; border-radius: 50%; }
+        .trendLinePager { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:12px; padding-top:10px; border-top:1px solid #30343b; color:#929aa6; font-size:11px; }
+        .trendLinePager > div { display:flex; align-items:center; gap:6px; flex:0 0 auto; }
+        .trendLinePager button { appearance:none; border:1px solid #3a3e46; border-radius:6px; background:#202329; color:#dce0e6; padding:5px 8px; font-size:11px; cursor:pointer; }
+        .trendLinePager button:hover:not(:disabled) { background:#2b3037; color:#fff; }
+        .trendLinePager button:disabled { opacity:.4; cursor:not-allowed; }
+        .trendLinePager strong { color:#e7eaf0; font-size:11px; white-space:nowrap; }
         .historyPointTooltip { min-width: 245px; max-width: 340px; border: 1px solid #3a3d45; background: #202126; color: #f5f6f8; padding: 11px; box-shadow: 0 8px 24px rgba(0,0,0,.28); }
         .historyPointTooltip--pinned { position: absolute; z-index: 8; transform: translate(-18px, 12px); }
         .historyTooltipClose { position:absolute; top:5px; right:7px; border:0 !important; background:transparent !important; color:#aeb4be !important; font-size:18px !important; line-height:18px; padding:0 !important; }
@@ -735,6 +796,7 @@ export default function MachineHistoryPage() {
           .panel { padding: 12px; border-radius: 9px; }
           .trendCard { padding: 11px; }
           .miniChart { height: 235px; }
+          .trendLinePager { align-items:flex-start; flex-direction:column; }
           .historyPage .reportAction { width: 100%; justify-content: center; }
         }
       `}</style>

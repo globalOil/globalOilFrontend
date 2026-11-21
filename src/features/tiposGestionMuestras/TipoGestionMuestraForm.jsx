@@ -262,7 +262,7 @@ export default function TipoGestionMuestraForm({ mode = 'create', id }) {
                 <input
                   value={form.nombre}
                   onChange={(event) => updateField('nombre', event.target.value)}
-                  placeholder="Ej: Comercial, PQRS, Postventa"
+                  placeholder="Nombre del tipo de gestión"
                 />
               </Field>
 

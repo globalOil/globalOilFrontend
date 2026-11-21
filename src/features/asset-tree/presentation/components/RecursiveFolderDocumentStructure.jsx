@@ -1,6 +1,6 @@
 import { appDialog } from '@shared/ui/AppDialogProvider';
 import { createContext, useContext, useEffect, useState } from 'react';
-import { ChevronRight, Eye, Folder, FolderPlus, Pencil, Trash2, Wrench, MapPin, ListFilter, Link2, X } from 'lucide-react';
+import { Activity, ChevronRight, Eye, Folder, FolderPlus, Pencil, Trash2, Wrench, MapPin, ListFilter, Link2, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 
 import ModalCreationFile from './ModalCreationFile';
@@ -61,13 +61,22 @@ const TreeSkeleton = () => (
   </div>
 );
 
-const TreeNode = ({ node, reload }) => {
+const folderDestinations = (nodes, parentPath = []) => nodes.flatMap((node) => {
+  const path = [...parentPath, node.name];
+  const destination = ['root', 'folder'].includes(node.type)
+    ? [{ id: node.id, companyId: node.company?.id, label: path.join(' / ') }]
+    : [];
+  return [...destination, ...folderDestinations(node.children || [], path)];
+});
+
+const TreeNode = ({ node, reload, destinations }) => {
   const { loadUser } = useAuth();
   const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [pointOpen, setPointOpen] = useState(false);
   const [organizeOpen, setOrganizeOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
 
   const hasChildren = node.children.length > 0;
   const canCreate = node.type === 'root' || node.type === 'folder';
@@ -163,6 +172,14 @@ const TreeNode = ({ node, reload }) => {
     window.location.href = `/muestras/lotes?${params.toString()}`;
   };
 
+  const openPointHistory = () => {
+    const params = new URLSearchParams({
+      machine: String(node.machine.id),
+      point: String(node.point.id),
+    });
+    window.location.href = `/machines/historico?${params.toString()}`;
+  };
+
   const editMachine = () => {
     window.location.href = `/machines/edit-machine?id=${node.machine.id}`;
   };
@@ -195,6 +212,9 @@ const TreeNode = ({ node, reload }) => {
           node.type === 'machine' ? { label: 'Crear punto de muestreo', icon: MapPin, onClick: () => setPointOpen(true) } : null,
           node.type === 'machine' ? { label: 'Ver máquina', icon: Eye, onClick: () => setDetailOpen(true) } : null,
           node.type === 'machine' ? { label: 'Editar máquina', icon: Pencil, onClick: editMachine } : null,
+          node.type === 'machine' ? { label: 'Mover en el árbol', icon: Folder, onClick: () => setMoveOpen(true) } : null,
+          node.type === 'folder' ? { label: 'Mover en el árbol', icon: Folder, onClick: () => setMoveOpen(true) } : null,
+          node.type === 'sampling-point' ? { label: 'Ver histórico de este punto', icon: Activity, onClick: openPointHistory } : null,
           node.type === 'sampling-point' ? { label: 'Ver lotes de este punto', icon: ListFilter, onClick: openFilteredLots } : null,
           node.type === 'sampling-point' ? { label: 'Corregir punto de muestras ya creadas…', icon: Link2, onClick: () => setOrganizeOpen(true) } : null,
           node.type === 'sampling-point' ? { label: 'Editar punto', icon: Pencil, onClick: () => setPointOpen(true) } : null,
@@ -235,6 +255,14 @@ const TreeNode = ({ node, reload }) => {
         onSaved={() => { setPointOpen(false); reload(); }}
       />
 
+      <MoveTreeNodeModal
+        show={moveOpen}
+        node={node}
+        destinations={destinations}
+        onHide={() => setMoveOpen(false)}
+        onSaved={() => { setMoveOpen(false); reload(); }}
+      />
+
       <OrganizePointModal
         show={organizeOpen}
         point={node.point}
@@ -246,7 +274,7 @@ const TreeNode = ({ node, reload }) => {
       {open && hasChildren && (
         <ul className="ml-6 border-l border-white/[0.06] pl-2">
           {node.children.map((child) => (
-            <TreeNode key={child.id} node={child} reload={reload} />
+            <TreeNode key={child.id} node={child} reload={reload} destinations={destinations} />
           ))}
         </ul>
       )}
@@ -258,6 +286,7 @@ export default function RecursiveFolderDocumentStructure() {
   const [tree, setTree] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const destinations = folderDestinations(tree);
 
   const reload = async () => {
     try {
@@ -285,12 +314,55 @@ export default function RecursiveFolderDocumentStructure() {
           {loading && <TreeSkeleton />}
           {!loading && error && <p className="p-4 text-[#e58b91]">{error}</p>}
           {!loading && !error && tree.length === 0 && <div className="go-empty-state">No hay estructura registrada.</div>}
-          {!loading && !error && tree.length > 0 && <ul className="space-y-1">{tree.map((node) => <TreeNode key={node.id} node={node} reload={reload} />)}</ul>}
+          {!loading && !error && tree.length > 0 && <ul className="space-y-1">{tree.map((node) => <TreeNode key={node.id} node={node} reload={reload} destinations={destinations} />)}</ul>}
         </section>
       </div>
     </main>
   );
 }
+
+const MoveTreeNodeModal = ({ show, node, destinations, onHide, onSaved }) => {
+  const [destinationId, setDestinationId] = useState('');
+  const [saving, setSaving] = useState(false);
+  const isMachine = node?.type === 'machine';
+  const companyId = isMachine ? node?.machine?.empresa : node?.company?.id;
+  const availableDestinations = destinations.filter((item) => Number(item.companyId) === Number(companyId) && String(item.id) !== String(node?.id));
+
+  useEffect(() => {
+    if (show) setDestinationId('');
+  }, [show, node?.id]);
+
+  const move = async () => {
+    if (!destinationId) return toast.error('Seleccione la carpeta destino.');
+    setSaving(true);
+    try {
+      if (isMachine) await machinesService.move(node.machine.id, destinationId);
+      else await foldersService.move(node.id, destinationId);
+      toast.success(isMachine ? 'Máquina movida en el árbol. Sus puntos y muestras se conservaron.' : 'Carpeta movida en el árbol.');
+      onSaved();
+    } catch (error) {
+      toast.error(error.response?.data?.parent_folder || error.response?.data?.detail || 'No se pudo mover el elemento.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal show={Boolean(show && node)} onHide={onHide}>
+      <Modal.Header closeButton><Modal.Title>Mover {isMachine ? 'máquina' : 'carpeta'} en el árbol</Modal.Title></Modal.Header>
+      <Modal.Body className="space-y-4">
+        <p className="m-0 text-sm text-[#aeb5bf]">{isMachine ? <>Mueva <strong className="text-white">{node?.name}</strong> sin cambiar sus puntos de medida, lotes, muestras ni resultados.</> : <>Mueva <strong className="text-white">{node?.name}</strong> y todo su contenido a otra carpeta de la misma empresa.</>}</p>
+        <label className="block text-sm font-medium text-white" htmlFor="tree-destination">Carpeta destino</label>
+        <select id="tree-destination" className="w-full rounded-md border border-[#353940] bg-[#141518] px-3 py-2 text-sm text-white" value={destinationId} onChange={(event) => setDestinationId(event.target.value)}>
+          <option value="">Seleccione una carpeta</option>
+          {availableDestinations.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+        {!availableDestinations.length ? <p className="m-0 text-sm text-amber-300">No hay carpetas disponibles para esta empresa.</p> : null}
+      </Modal.Body>
+      <Modal.Footer><Button onClick={onHide}>Cancelar</Button><Button variant="danger" disabled={!destinationId || saving} onClick={move}>{saving ? 'Moviendo...' : `Mover ${isMachine ? 'máquina' : 'carpeta'}`}</Button></Modal.Footer>
+    </Modal>
+  );
+};
 
 const SamplingPointModal = ({ show, machine, point, onHide, onSaved }) => {
   const [form, setForm] = useState({ nombre: '', codigo: '', descripcion: '', lubricante: '', lubricante_catalogo: '', lubricante_fabricante: '', lubricante_referencia: '', frecuencia_cambio: '', unidad_frecuencia_cambio: 'horas', frecuencia_analisis: '', unidad_frecuencia_analisis: 'horas' });

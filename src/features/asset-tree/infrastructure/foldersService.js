@@ -25,6 +25,12 @@ export const foldersService = {
     const { data } = await apiClient.patch(`/folders/${id}/`, payload);
     return data;
   },
+  async move(id, parentFolder) {
+    const { data } = await apiClient.post(`/folders/${id}/move/`, {
+      parent_folder: parentFolder,
+    });
+    return data;
+  },
 
   async remove(id) {
     const { data } = await apiClient.delete(`/folders/${id}/`);

@@ -22,6 +22,9 @@ function DetailItem({ icon: Icon, label, value }) {
 function CompanyDetail() {
   const router = useRouter();
   const { id } = router.query;
+  const isOwnCompany = router.query.from === 'my-company';
+  const returnHref = isOwnCompany ? '/muestras/lotes' : '/managment-companies';
+  const returnLabel = isOwnCompany ? 'Volver' : 'Volver a empresas';
   const [loading, setLoading] = useState(true);
   const [company, setCompany] = useState(null);
 
@@ -31,11 +34,11 @@ function CompanyDetail() {
       try { setCompany(await companiesService.getById(id)); }
       catch (error) {
         toast.error('Error al cargar compañía: ' + (error.response?.data?.message || error.message));
-        router.push('/managment-companies');
+        router.push(returnHref);
       } finally { setLoading(false); }
     };
     fetchCompany();
-  }, [id, router]);
+  }, [id, router, returnHref]);
 
   if (loading) return <div className="go-empty-state">Cargando empresa...</div>;
   if (!company) return <div className="go-empty-state">Compañía no encontrada.</div>;
@@ -46,14 +49,14 @@ function CompanyDetail() {
   return (
     <main className="go-page">
       <div className="go-shell max-w-[1100px]">
-        <button className="go-back" type="button" onClick={() => router.push('/managment-companies')}>
-          <ArrowLeft className="h-4 w-4" /> Volver a empresas
+        <button className="go-back" type="button" onClick={() => router.push(returnHref)}>
+          <ArrowLeft className="h-4 w-4" /> {returnLabel}
         </button>
         <PageHeader
           title={name}
           subtitle="Información registrada, contacto y estado operativo de la empresa."
           actions={(
-            <button className="go-primary" type="button" onClick={() => router.push(`/managment-companies/edit-companies/${id}`)}>
+            <button className="go-primary" type="button" onClick={() => router.push(`/managment-companies/edit-companies/${id}${isOwnCompany ? '?from=my-company' : ''}`)}>
               <Pencil className="h-4 w-4" /> Editar empresa
             </button>
           )}

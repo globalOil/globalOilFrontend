@@ -229,7 +229,7 @@ export default function SampleManagementTypesPage() {
           <form onSubmit={save} className={styles.formGrid}>
             <label className={styles.fieldFull}>
               <span className={styles.label}>Nombre *</span>
-              <input className={styles.input} value={form.nombre} onChange={(e) => updateForm('nombre', e.target.value)} placeholder="Ej: Comercial, Postventa, PQRS" />
+              <input className={styles.input} value={form.nombre} onChange={(e) => updateForm('nombre', e.target.value)} placeholder="Nombre del tipo de gestión" />
             </label>
             <label className={styles.fieldSmall}>
               <span className={styles.label}>Días hábiles</span>

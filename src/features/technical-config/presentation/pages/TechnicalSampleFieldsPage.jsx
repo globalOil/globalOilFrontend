@@ -210,7 +210,7 @@ export default function TechnicalSampleFieldsPage() {
                     className={pageStyles.input}
                     value={form.nombre_visible}
                     onChange={(e) => update('nombre_visible', e.target.value)}
-                    placeholder="Ej: Grado de viscosidad"
+                    placeholder="Nombre visible del campo"
                   />
                 </label>
 

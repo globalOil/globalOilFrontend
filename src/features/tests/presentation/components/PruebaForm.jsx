@@ -414,8 +414,8 @@ const PruebaForm = ({ mode = "create", id }) => {
           </div>
 
           <div className="field-grid">
-            <label>Nombre variable *<input value={form.nombre_variable} onChange={(event) => setField("nombre_variable", event.target.value)} placeholder="Ej: Espuma" /></label>
-            <label>Acrónimo *<input value={form.acronimo} onChange={(event) => setField("acronimo", event.target.value)} placeholder="Ej: ESP" /></label>
+            <label>Nombre variable *<input value={form.nombre_variable} onChange={(event) => setField("nombre_variable", event.target.value)} placeholder="Nombre de la prueba" /></label>
+            <label>Acrónimo *<input value={form.acronimo} onChange={(event) => setField("acronimo", event.target.value)} placeholder="Acrónimo de la prueba" /></label>
             <label>Condición
               <select value={form.condicion_catalogo || ""} onChange={(event) => setField("condicion_catalogo", event.target.value)}>
                 <option value="">Sin condición</option>
@@ -445,7 +445,7 @@ const PruebaForm = ({ mode = "create", id }) => {
                 {openResult === resultIndex && (
                   <div className="result-body">
                     <div className="result-fields">
-                      <label>Nombre del resultado<input value={result.nombre} onChange={(event) => updateResult(resultIndex, { nombre: event.target.value })} placeholder="Ej: Espuma" /></label>
+                      <label>Nombre del resultado<input value={result.nombre} onChange={(event) => updateResult(resultIndex, { nombre: event.target.value })} placeholder="Nombre del resultado" /></label>
                       <label>Acrónimo<input value={result.acronimo || ""} onChange={(event) => updateResult(resultIndex, { acronimo: event.target.value })} placeholder="Opcional" /></label>
                       <label>Unidad del resultado
                         <div className="unit-result-control">

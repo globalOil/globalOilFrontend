@@ -297,7 +297,7 @@ const CreateMachine = () => {
                   onChange={handleChange}
                   required
                   className="min-h-10 w-full rounded-md border border-[#353940] bg-[#141518] px-3 text-sm text-white outline-none placeholder:text-[#686e77] focus:border-[#595f68]"
-                  placeholder="Ej: Compresor Principal"
+                  placeholder="Nombre de la máquina"
                 />
               </div>
 
@@ -314,7 +314,7 @@ const CreateMachine = () => {
                     onChange={handleChange}
                     required
                     className="min-h-10 flex-1 rounded-md border border-[#353940] bg-[#141518] px-3 text-sm text-white outline-none placeholder:text-[#686e77] focus:border-[#595f68]"
-                    placeholder="Ej: COMP-001"
+                    placeholder="Código de la máquina"
                     pattern="[A-Za-z0-9]{3,}-[A-Za-z0-9]{3,}"
                     title="Formato: ABC-123 (mínimo 3 caracteres, guión, mínimo 3 caracteres)"
                   />

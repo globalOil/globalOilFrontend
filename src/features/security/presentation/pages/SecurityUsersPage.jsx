@@ -216,6 +216,7 @@ export default function SecurityUsersPage() {
   const isReadOnly = (item) => Boolean(item?.is_read_only) || String(item?.accessStatus || '').toUpperCase() === 'READ_ONLY';
   const isPending = (item) => ['PENDING_INVITATION', 'PENDING_ACTIVATION', 'PENDING'].includes(String(item?.accessStatus || '').toUpperCase());
   const isDisabled = (item) => String(item?.accessStatus || '').toUpperCase() === 'DISABLED';
+  const isHistoricalTraceabilityAccount = (item) => String(item?.block_reason || '').startsWith('Cuenta histórica de trazabilidad');
 
   const openEdit = (item) => {
     setSelectedUser(item);
@@ -353,9 +354,9 @@ export default function SecurityUsersPage() {
                   <div className={s.actions}>
                     <button className={s.iconButton} title="Ver detalle" type="button" onClick={() => { setSelectedUser(item); setDrawer('detail'); }}><RemoveRedEye /></button>
                     {canEdit ? <button className={s.iconButton} title="Editar usuario" type="button" onClick={() => openEdit(item)}><Edit /></button> : null}
-                    {canReinvite && (isPending(item) || isDisabled(item)) ? <button className={s.iconButton} title="Reinvitar usuario" type="button" onClick={() => openAction(item, 'reinvite')}><PersonAddAlt /></button> : null}
+                    {canReinvite && !isHistoricalTraceabilityAccount(item) && (isPending(item) || isDisabled(item)) ? <button className={s.iconButton} title="Reinvitar usuario" type="button" onClick={() => openAction(item, 'reinvite')}><PersonAddAlt /></button> : null}
                     {canDeactivate && !isDisabled(item) && item.id !== user?.id ? <button className={s.iconButton} title="Desactivar cuenta" type="button" onClick={() => openAction(item, 'deactivate')}><DeleteOutline /></button> : null}
-                    {canUnblock && isDisabled(item) ? <button className={s.iconButton} title="Reactivar cuenta" type="button" onClick={() => openAction(item, 'reactivate')}><LockOpen /></button> : null}
+                    {canUnblock && !isHistoricalTraceabilityAccount(item) && isDisabled(item) ? <button className={s.iconButton} title="Reactivar cuenta" type="button" onClick={() => openAction(item, 'reactivate')}><LockOpen /></button> : null}
                     {canBlock && !isBlocked(item) && !isPending(item) ? <button className={s.iconButton} title="Bloquear acceso" type="button" onClick={() => openAction(item, 'block')}><Block /></button> : null}
                     {canUnblock && isBlocked(item) ? <button className={s.iconButton} title="Desbloquear acceso" type="button" onClick={() => openAction(item, 'unblock')}><LockOpen /></button> : null}
                     {canBlock && !isReadOnly(item) && !isBlocked(item) && !isPending(item) ? <button className={s.iconButton} title="Pasar a solo lectura" type="button" onClick={() => openAction(item, 'readonly')}><VisibilityOff /></button> : null}

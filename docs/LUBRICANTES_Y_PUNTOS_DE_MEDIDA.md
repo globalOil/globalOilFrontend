@@ -15,7 +15,7 @@ pero nunca modifica el punto automáticamente.
    frecuencias. El operador puede ajustarlos para esa muestra sin cambiar el
    punto.
 3. Un lubricante se identifica solamente por **fabricante + referencia / marca**
-   (por ejemplo, Petrobras + Hydra 68). Se administra en Configuración técnica
+   (fabricante y referencia registrados). Se administra en Configuración técnica
    / Lubricantes. También se puede crear directamente desde el formulario de un
    punto de medida, completando ambos campos.
 4. En identificación manual se puede registrar la máquina y el punto como
