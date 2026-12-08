@@ -1473,7 +1473,9 @@ function AsignacionPruebasPage() {
       }
     } catch (error) {
       console.error(error);
-      toast.error(error?.response?.data?.detail || 'No se pudo guardar la asignación.');
+      toast.error(error?.code === 'ECONNABORTED'
+        ? 'La operación tardó más de lo esperado. Actualice el lote y revise las asignaciones antes de volver a intentarlo.'
+        : error?.response?.data?.detail || 'No se pudo guardar la asignación.');
     } finally {
       setSaving(false);
     }

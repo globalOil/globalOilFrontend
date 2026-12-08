@@ -13,6 +13,8 @@ export default function UserProfilePage() {
   const [signatureFile, setSignatureFile] = useState(null);
   const [signaturePreview, setSignaturePreview] = useState('');
   const [saving, setSaving] = useState(false);
+  const [emailChange, setEmailChange] = useState({ email: '', password: '' });
+  const [emailBusy, setEmailBusy] = useState(false);
 
   useEffect(() => {
     setForm({ first_name: user?.first_name || '', last_name: user?.last_name || '', phone: user?.phone || '' });
@@ -59,6 +61,18 @@ export default function UserProfilePage() {
     setSignaturePreview(URL.createObjectURL(file));
   };
 
+  const requestEmailChange = async () => {
+    if (!emailChange.email || !emailChange.password) return toast.warning('Ingrese el nuevo correo y su contraseña actual.');
+    setEmailBusy(true);
+    try {
+      const response = await authService.requestEmailChange(emailChange);
+      setEmailChange({ email: '', password: '' });
+      toast.success(response.detail);
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'No se pudo solicitar el cambio de correo.'));
+    } finally { setEmailBusy(false); }
+  };
+
   const removeSignature = async () => {
     if (!user?.id) return;
     setSaving(true);
@@ -100,6 +114,15 @@ export default function UserProfilePage() {
               <label>Apellido<input value={form.last_name} onChange={(e) => setForm((p) => ({ ...p, last_name: e.target.value }))} /></label>
               <label className="go-span-2">Teléfono<input value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} /></label>
               <label className="go-span-2">Correo<input value={user?.email || ''} disabled className="opacity-60" /></label>
+            </div>
+
+            <div className="go-section mt-6">
+              <div className="go-section-head"><div><h2>Cambiar correo</h2><p>El correo actual seguirá activo hasta confirmar el enlace enviado a la nueva dirección.</p></div></div>
+              <div className="go-form-grid">
+                <label>Nuevo correo<input type="email" value={emailChange.email} onChange={(event) => setEmailChange((current) => ({ ...current, email: event.target.value }))} /></label>
+                <label>Contraseña actual<input type="password" autoComplete="current-password" value={emailChange.password} onChange={(event) => setEmailChange((current) => ({ ...current, password: event.target.value }))} /></label>
+              </div>
+              <button type="button" className="go-primary mt-4" disabled={emailBusy} onClick={requestEmailChange}>{emailBusy ? 'Enviando...' : 'Enviar enlace de confirmación'}</button>
             </div>
 
             <div className="go-section mt-6">

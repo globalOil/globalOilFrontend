@@ -126,6 +126,10 @@ export const securityService = {
   },
 
   users: {
+    async requestEmailChange(id, email, password = '') {
+      const { data } = await apiClient.post('/users/email-change/request/', { usuario: id, email, password });
+      return data;
+    },
     async list(params = {}) {
       const { data } = await apiClient.get('/users/', { params: normalizeParams(params) });
       return unwrap(data);

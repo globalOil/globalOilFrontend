@@ -255,6 +255,13 @@ function requiredBoundaryKeys(operator, yellow) {
   return ['valor_esperado'];
 }
 
+// Empty catalogue cells are not rules. Keep zero and false as real values.
+function hasLimitValue(rule) {
+  if (!rule || typeof rule !== 'object') return rule !== undefined && rule !== null && rule !== '';
+  return ['min_critico', 'min_aceptable', 'max_aceptable', 'max_critico', 'valor_esperado', 'limite', 'min', 'max']
+    .some((key) => rule[key] !== undefined && rule[key] !== null && String(rule[key]).trim() !== '');
+}
+
 function validateRule(field, rawRule, context, scaleItems = []) {
   if (field.origen_limite === 'informativo') return '';
   const operator = rawRule?.operador || field.operador;
@@ -555,6 +562,8 @@ export default function TechnicalLimitsFinalPage({ initialMode = 'list', initial
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [step, setStep] = useState(0);
+  const [matrixValidationAttempt, setMatrixValidationAttempt] = useState(0);
+  const [showUnconfigured, setShowUnconfigured] = useState(false);
   const [tests, setTests] = useState([]);
   const [catalogs, setCatalogs] = useState([]);
   const [items, setItems] = useState([]);
@@ -652,6 +661,7 @@ export default function TechnicalLimitsFinalPage({ initialMode = 'list', initial
   const allCommentOnly = fields.length > 0 && !evaluableFields.length;
   const generatedCatalogCriteria = useMemo(() => buildCatalogCombinations(selectedCatalogs, catalogs, items), [selectedCatalogs, catalogs, items]);
   const catalogCriteria = useMemo(() => mergeExistingCriteria(generatedCatalogCriteria, criteria), [generatedCatalogCriteria, criteria]);
+  const configuredCatalogCriteria = useMemo(() => catalogCriteria.filter((row) => catalogFields.some((field) => hasLimitValue(row.valores?.[field.codigo]))), [catalogCriteria, catalogFields]);
   const scaleItemsByScale = useMemo(() => {
     const map = new Map();
     const allItems = [
@@ -717,6 +727,7 @@ export default function TechnicalLimitsFinalPage({ initialMode = 'list', initial
       }
       for (const criterion of catalogCriteria) {
         for (const field of catalogFields) {
+          if (!hasLimitValue(criterion.valores?.[field.codigo])) continue;
           const error = validateRule(
             { ...field, operador: criterion.valores?.[field.codigo]?.operador || field.operador },
             criterion.valores?.[field.codigo],
@@ -732,7 +743,10 @@ export default function TechnicalLimitsFinalPage({ initialMode = 'list', initial
 
   const next = () => {
     const error = nextError();
-    if (error) return toast.warn(error);
+    if (error) {
+      if (step === 3) setMatrixValidationAttempt((value) => value + 1);
+      return toast.warn(error);
+    }
     setStep((value) => Math.min(value + 1, STEPS.length - 1));
   };
 
@@ -744,6 +758,10 @@ export default function TechnicalLimitsFinalPage({ initialMode = 'list', initial
     for (let stepToValidate = step; stepToValidate < targetStep; stepToValidate += 1) {
       const error = nextError(stepToValidate);
       if (error) {
+        if (stepToValidate === 3) {
+          setStep(3);
+          setMatrixValidationAttempt((value) => value + 1);
+        }
         toast.warn(error);
         return;
       }
@@ -775,9 +793,9 @@ export default function TechnicalLimitsFinalPage({ initialMode = 'list', initial
           origen_limite: field.origen_limite,
           valor_global: normalizeLimitRule(field.valor_global, field.operador),
         })),
-        criterios: hasCatalog ? catalogCriteria.map((row) => ({
+        criterios: hasCatalog ? configuredCatalogCriteria.map((row) => ({
           ...row,
-          valores: Object.fromEntries(catalogFields.map((field) => [
+          valores: Object.fromEntries(catalogFields.filter((field) => hasLimitValue(row.valores?.[field.codigo])).map((field) => [
             field.codigo,
             { ...normalizeLimitRule(row.valores?.[field.codigo], row.valores?.[field.codigo]?.operador || field.operador), operador: row.valores?.[field.codigo]?.operador || field.operador },
           ])),
@@ -817,7 +835,11 @@ export default function TechnicalLimitsFinalPage({ initialMode = 'list', initial
   const save = async () => {
     if (saveInFlight.current) return;
     const error = nextError(3);
-    if (error) return toast.warn(error);
+    if (error) {
+      setStep(3);
+      setMatrixValidationAttempt((value) => value + 1);
+      return toast.warn(error);
+    }
     saveInFlight.current = true;
     setSaving(true);
     try {
@@ -846,8 +868,8 @@ export default function TechnicalLimitsFinalPage({ initialMode = 'list', initial
         {!loading && step === 0 && <TestStep tests={tests} selected={test} onSelect={selectTest} />}
         {!loading && step === 1 && <StructureTable fields={fields} />}
         {!loading && step === 2 && <SourceMapStep fields={fields} catalogs={catalogs} selectedCatalogs={selectedCatalogs} setSelectedCatalogs={setSelectedCatalogs} updateField={updateField} />}
-        {!loading && step === 3 && <MatrixStep fields={fields} catalogFields={catalogFields} directFields={directFields} selectedCatalogs={selectedCatalogs} catalogs={catalogs} criteria={catalogCriteria} setCriterionValue={setCriterionValue} updateField={updateField} scaleItemsByScale={scaleItemsByScale} sourceId={editing ? (initialSourceId || router.query.id) : draftSourceId} onPrepareDraft={prepareMatrixDraft} onImported={refreshImportedMatrix} />}
-        {!loading && step === 4 && <Preview test={test} fields={fields} catalogFields={catalogFields} directFields={directFields} criteria={catalogCriteria} selectedCatalogs={selectedCatalogs} />}
+        {!loading && step === 3 && <><button type="button" onClick={() => setShowUnconfigured((value) => !value)}>{showUnconfigured ? 'Ocultar opciones sin límites' : 'Mostrar opciones sin límites'}</button><MatrixStep fields={fields} catalogFields={catalogFields} directFields={directFields} selectedCatalogs={selectedCatalogs} catalogs={catalogs} criteria={showUnconfigured ? catalogCriteria : configuredCatalogCriteria} setCriterionValue={setCriterionValue} updateField={updateField} scaleItemsByScale={scaleItemsByScale} sourceId={editing ? (initialSourceId || router.query.id) : draftSourceId} onPrepareDraft={prepareMatrixDraft} onImported={refreshImportedMatrix} validationAttempt={matrixValidationAttempt} /></>}
+        {!loading && step === 4 && <Preview test={test} fields={fields} catalogFields={catalogFields} directFields={directFields} criteria={configuredCatalogCriteria} selectedCatalogs={selectedCatalogs} />}
       </section>
       <footer className={styles.footer}>{step > 0 && <button className={styles.secondary} onClick={() => setStep((value) => value - 1)}>Anterior</button>}{step < STEPS.length - 1 ? <button onClick={next}>Siguiente <ChevronRight size={18} /></button> : <button onClick={save} disabled={saving}><Save size={18} /> {saving ? 'Guardando...' : 'Guardar configuración'}</button>}</footer>
     </main>
@@ -905,7 +927,7 @@ function ListPage({ loading, sources, onChanged }) {
         {loading ? <GlobalOilLoader label="Cargando límites configurados..." /> : <>
           <div className={styles.versionTableWrap}>
             <table className={styles.versionTable}>
-              <thead><tr><th>Prueba</th><th>Versión vigente</th><th>Configuración</th><th>Asignaciones</th><th>Historial</th><th aria-label="Acciones" /></tr></thead>
+              <thead><tr><th>Prueba</th><th>Versión vigente</th><th>Configuración</th><th>Pruebas vinculadas a esta versión</th><th>Historial</th><th aria-label="Acciones" /></tr></thead>
               <tbody>{visibleTests.length === 0 ? <tr><td colSpan={6} className={styles.emptyTable}>No hay configuraciones de límites para mostrar.</td></tr> : visibleTests.map((versions) => {
           const current = versions.find((source) => source.activo && source.publicada !== false && !source.deleted_at) || versions[0];
           const testKey = String(idOf(current.prueba) || idOf(current.prueba_info) || current.prueba_id || current.id);
@@ -915,7 +937,7 @@ function ListPage({ loading, sources, onChanged }) {
               <td><strong className={styles.testName}>{sourceTestLabel(current)}</strong></td>
               <td><span className={styles.currentBadge}>V{current.version || 1} · Vigente</span></td>
               <td>{SOURCE_LABELS[current.tipo_limite] || 'Regla base'}</td>
-              <td>{current.asignaciones_count || 0} fijada(s)</td>
+              <td>{current.asignaciones_count || 0}</td>
               <td>{versions.length} versión(es)</td>
               <td><div className={styles.tableActions}>
                 <button type="button" className={styles.tableAction} onClick={() => setExpandedTest(expanded ? '' : testKey)} aria-expanded={expanded}><ChevronDown size={16} /> {expanded ? 'Ocultar' : 'Historial'}</button>
@@ -924,7 +946,7 @@ function ListPage({ loading, sources, onChanged }) {
             </tr>
             {expanded ? <tr className={styles.historyRow}><td colSpan={6}><div className={styles.historyTableWrap}>
               <table className={styles.historyTable}>
-                <thead><tr><th>Versión</th><th>Estado</th><th>Creada</th><th>Asignaciones fijadas</th><th>Acciones</th></tr></thead>
+                <thead><tr><th>Versión</th><th>Estado</th><th>Creada</th><th>Pruebas vinculadas a esta versión</th><th>Acciones</th></tr></thead>
                 <tbody>{versions.map((source) => {
                 const isCurrent = source.id === current.id;
                 const selectable = source.publicada !== false;
@@ -1050,8 +1072,40 @@ function SourceMapStep({ fields, catalogs, selectedCatalogs, setSelectedCatalogs
   );
 }
 
-function MatrixStep({ catalogFields, directFields, criteria, setCriterionValue, updateField, scaleItemsByScale, sourceId, onPrepareDraft, onImported }) {
+function MatrixStep({ catalogFields, directFields, criteria, setCriterionValue, updateField, scaleItemsByScale, sourceId, onPrepareDraft, onImported, validationAttempt }) {
   const fileRef = useRef(null);
+  const matrixSectionRef = useRef(null);
+  const topScrollRef = useRef(null);
+  const [matrixWidth, setMatrixWidth] = useState(0);
+  const validationRef = useRef(null);
+  useEffect(() => {
+    if (!validationAttempt) return;
+    const groups = [...(validationRef.current?.querySelectorAll('[data-error-group]') || [])];
+    const target = groups.reduce((best, group) => (
+      group.querySelectorAll('[data-rule-error]').length > (best?.querySelectorAll('[data-rule-error]').length || 0) ? group : best
+    ), null);
+    target?.querySelector('[data-rule-error]')?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+  }, [validationAttempt]);
+  useEffect(() => {
+    const container = matrixSectionRef.current?.querySelector(`.${styles.tableWrap}`);
+    const top = topScrollRef.current;
+    const table = container?.querySelector('table');
+    if (!container || !top || !table) return undefined;
+    const updateWidth = () => setMatrixWidth(table.scrollWidth);
+    const syncTop = () => { top.scrollLeft = container.scrollLeft; };
+    const syncTable = () => { container.scrollLeft = top.scrollLeft; };
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(table);
+    observer.observe(container);
+    updateWidth();
+    top.addEventListener('scroll', syncTable);
+    container.addEventListener('scroll', syncTop);
+    return () => {
+      observer.disconnect();
+      top.removeEventListener('scroll', syncTable);
+      container.removeEventListener('scroll', syncTop);
+    };
+  }, [catalogFields.length, criteria.length]);
   const hydratedSourceRef = useRef('');
   const hasPersistedSource = Boolean(sourceId);
   const getMatrixSourceId = async () => sourceId || await onPrepareDraft?.();
@@ -1098,9 +1152,10 @@ function MatrixStep({ catalogFields, directFields, criteria, setCriterionValue, 
     });
   };
   return (
-    <div>
+    <div ref={validationRef}>
       <h2>4. Matriz de limites</h2>
       <p className={styles.muted}>Defina la operación y las bandas de evaluación. Toda regla que decide un estado técnico muestra su semáforo.</p>
+      <details className={styles.muted}><summary>Cómo usar la plantilla Excel</summary><p>Descargue la plantilla de esta configuración, complete los límites en las filas correspondientes y conserve los encabezados y las hojas. Guarde el archivo .xlsx, súbalo y revise los mensajes antes de continuar.</p></details>
       <div className={styles.toolbar}>
         <p>{hasPersistedSource ? 'Descargue la plantilla guiada para actualizar varias reglas de catálogo.' : 'Puede descargar o importar ahora: el sistema prepara un borrador con la prueba, campos y combinaciones seleccionadas, sin exigirle completar la matriz manualmente.'}</p>
         <div className={styles.toolbarActions}>
@@ -1109,8 +1164,8 @@ function MatrixStep({ catalogFields, directFields, criteria, setCriterionValue, 
         </div>
         <input ref={fileRef} type="file" accept=".xlsx" onChange={importMatrix} hidden />
       </div>
-      {!!catalogFields.length && <section className={styles.limitSection}><h3>Campos dependientes de catalogo</h3><p className={styles.muted}>Cada combinación puede usar una operación distinta para cada campo.</p><div className={styles.tableWrap}><table><thead><tr><th>Combinacion</th>{catalogFields.map((field) => <th key={field.codigo}><strong>{field.nombre}</strong></th>)}</tr></thead><tbody>{criteria.map((criterion) => <tr key={criterion.key}><td><strong>{criterion.nombre}</strong></td>{catalogFields.map((field) => { const rule = criterion.valores?.[field.codigo] || {}; const operator = rule.operador || field.operador; return <td key={field.codigo}><select value={operator} onChange={(event) => setCriterionValue(criterionIdentity(criterion), field.codigo, { ...normalizeLimitRule(rule, event.target.value), operador: event.target.value })}>{operatorsForField(field).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><LimitValueInput field={field} value={{ ...rule, operador: operator }} onChange={(value) => setCriterionValue(criterionIdentity(criterion), field.codigo, { ...value, operador: operator })} scaleItemsByScale={scaleItemsByScale} /></td>; })}</tr>)}</tbody></table></div></section>}
-      {!!directFields.length && <section className={styles.limitSection}><h3>Reglas base, escalas y valores esperados</h3><p className={styles.muted}>La regla base se aplica a todas las muestras. Los ajustes permitidos al asignar una prueba conservan esta misma evaluación.</p><div className={styles.directGrid}>{directFields.map((field) => <div key={field.codigo} className={styles.directField}><strong>{field.nombre}</strong><small>{SOURCE_LABELS[field.origen_limite]}</small><select value={field.operador} onChange={(event) => changeOperator(field, event.target.value)}>{operatorsForField(field).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><LimitValueInput field={field} value={field.valor_global} onChange={(value) => updateField(field.codigo, { valor_global: value })} scaleItemsByScale={scaleItemsByScale} /></div>)}</div></section>}
+      {!!catalogFields.length && <section ref={matrixSectionRef} className={styles.limitSection}><h3>Campos dependientes de catalogo</h3><p className={styles.muted}>Cada combinación puede usar una operación distinta para cada campo.</p><div ref={topScrollRef} className={styles.matrixTopScroll} aria-label="Desplazamiento horizontal de la matriz" tabIndex={0}><div style={{ width: matrixWidth, height: 1 }} /></div><div className={styles.tableWrap}><table><thead><tr><th>Combinacion</th>{catalogFields.map((field) => <th key={field.codigo}><strong>{field.nombre}</strong></th>)}</tr></thead><tbody>{criteria.map((criterion) => <tr key={criterion.key} data-error-group><td><strong>{criterion.nombre}</strong></td>{catalogFields.map((field) => { const rule = criterion.valores?.[field.codigo] || {}; const operator = rule.operador || field.operador; const error = validationAttempt ? validateRule({ ...field, operador: operator }, rule, `${criterion.nombre} / ${field.nombre}`, scaleItemsForField(field, scaleItemsByScale)) : ''; return <td key={field.codigo} data-rule-error={error || undefined} className={error ? styles.ruleError : undefined}><select value={operator} onChange={(event) => setCriterionValue(criterionIdentity(criterion), field.codigo, { ...normalizeLimitRule(rule, event.target.value), operador: event.target.value })}>{operatorsForField(field).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><LimitValueInput field={field} value={{ ...rule, operador: operator }} onChange={(value) => setCriterionValue(criterionIdentity(criterion), field.codigo, { ...value, operador: operator })} scaleItemsByScale={scaleItemsByScale} />{error && <small role="alert">{error}</small>}</td>; })}</tr>)}</tbody></table></div></section>}
+      {!!directFields.length && <section className={styles.limitSection}><h3>Reglas base, escalas y valores esperados</h3><p className={styles.muted}>La regla base se aplica a todas las muestras. Los ajustes permitidos al asignar una prueba conservan esta misma evaluación.</p><div className={styles.directGrid} data-error-group>{directFields.map((field) => { const error = validationAttempt ? validateRule(field, field.valor_global, field.nombre, scaleItemsForField(field, scaleItemsByScale)) : ''; return <div key={field.codigo} data-rule-error={error || undefined} className={`${styles.directField} ${error ? styles.ruleError : ''}`}><strong>{field.nombre}</strong><small>{SOURCE_LABELS[field.origen_limite]}</small><select value={field.operador} onChange={(event) => changeOperator(field, event.target.value)}>{operatorsForField(field).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><LimitValueInput field={field} value={field.valor_global} onChange={(value) => updateField(field.codigo, { valor_global: value })} scaleItemsByScale={scaleItemsByScale} />{error && <small role="alert">{error}</small>}</div>; })}</div></section>}
     </div>
   );
 }

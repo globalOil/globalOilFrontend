@@ -34,7 +34,7 @@ export const sampleTestsService = {
   },
 
   async assignBatch(payload) {
-    const { data } = await apiClient.post(`${BASE_URL}assign-batch/`, payload);
+    const { data } = await apiClient.post(`${BASE_URL}assign-batch/`, payload, { timeout: 120000 });
     return data;
   },
 };

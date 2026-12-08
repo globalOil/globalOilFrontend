@@ -23,6 +23,7 @@ import withRequiredPermissions from '@features/auth/presentation/withRequiredPer
 import { presentLimitBands } from '@shared/utils/limitPresentation';
 
 import OverflowMenu from '@shared/ui/OverflowMenu';
+import { appDialog } from '@shared/ui/AppDialogProvider';
 const fmtDate = (value) => {
   if (!value) return '-';
   const date = new Date(value);
@@ -207,6 +208,7 @@ function InterpretationPage() {
   const [manualComment, setManualComment] = useState('');
   const [manualComments, setManualComments] = useState([]);
   const [savedInterpretationKey, setSavedInterpretationKey] = useState('');
+  const [draftCount, setDraftCount] = useState(0);
   // Ver tendencias es una preferencia de trabajo; incluirlas en el PDF es una
   // decisión editorial persistida en la interpretación.
   const [trendsVisible, setTrendsVisible] = useState(true);
@@ -225,11 +227,15 @@ function InterpretationPage() {
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [expandedTests, setExpandedTests] = useState([]);
   const [reportScope, setReportScope] = useState('sample');
+  const [interpretationImportErrors, setInterpretationImportErrors] = useState([]);
+  const interpretationFileRef = useRef(null);
+  const [selectedReportSamples, setSelectedReportSamples] = useState([]);
   const [requestBusy, setRequestBusy] = useState(false);
   const [requestMessage, setRequestMessage] = useState('Procesando solicitud...');
   const pendingRequestsRef = useRef(0);
   const selectedSampleIdRef = useRef('');
   const sampleCacheRef = useRef(new Map());
+  const interpretationDraftsRef = useRef(new Map());
   const trendsCacheRef = useRef(new Map());
   const sampleRequestsRef = useRef(new Map());
   const trendRequestsRef = useRef(new Map());
@@ -260,6 +266,8 @@ function InterpretationPage() {
   }, [router.query?.lote]);
 
   useEffect(() => {
+    interpretationDraftsRef.current.clear();
+    setDraftCount(0);
     if (batchId) loadBatch(batchId);
   }, [batchId]);
 
@@ -344,17 +352,18 @@ function InterpretationPage() {
 
   const applySampleData = (data, sampleId) => {
     if (selectedSampleIdRef.current !== sampleId) return;
+    const draft = interpretationDraftsRef.current.get(sampleId);
     setSampleData(data);
-    setConclusion(data.conclusion || '');
+    setConclusion(draft?.conclusion ?? data.conclusion ?? '');
     const comments = data.predefined_comments || [];
     setPredefinedComments(comments);
-    setSelectedComments(Array.isArray(data.selected_predefined_comments) ? data.selected_predefined_comments : comments);
-    setManualComments(data.comentarios_manuales || []);
+    setSelectedComments(draft?.selectedComments ?? (Array.isArray(data.selected_predefined_comments) ? data.selected_predefined_comments : comments));
+    setManualComments(draft?.manualComments ?? data.comentarios_manuales ?? []);
     setManualComment('');
     setTrendsVisible(true);
-    setIncludeTrendsInReport(Boolean(data.graficas_activas));
-    setSelectedGraphs(data.graficas_seleccionadas || []);
-    setSavedInterpretationKey(JSON.stringify({
+    setIncludeTrendsInReport(draft?.includeTrendsInReport ?? Boolean(data.graficas_activas));
+    setSelectedGraphs(draft?.selectedGraphs ?? data.graficas_seleccionadas ?? []);
+    setSavedInterpretationKey(draft?.savedKey ?? JSON.stringify({
       conclusion: data.conclusion || '',
       selectedComments: Array.isArray(data.selected_predefined_comments) ? data.selected_predefined_comments : comments,
       manualComments: data.comentarios_manuales || [],
@@ -471,8 +480,14 @@ function InterpretationPage() {
 
   const selectedSample = useMemo(() => (batch?.muestras || []).find((sample) => sample.id === selectedSampleId), [batch, selectedSampleId]);
   const interpretationKey = JSON.stringify({ conclusion, selectedComments, manualComments, includeTrendsInReport, selectedGraphs });
-  const interpretationHasContent = Boolean(conclusion.trim() || selectedComments.length || manualComments.length);
-  const interpretationHasUnsavedChanges = selectedSample?.has_interpretation && interpretationKey !== savedInterpretationKey;
+  const interpretationHasUnsavedChanges = Boolean(savedInterpretationKey && interpretationKey !== savedInterpretationKey);
+  useEffect(() => {
+    if (!selectedSampleId || sampleData?.muestra?.id !== selectedSampleId || !savedInterpretationKey) return;
+    const drafts = interpretationDraftsRef.current;
+    if (interpretationKey === savedInterpretationKey) drafts.delete(selectedSampleId);
+    else drafts.set(selectedSampleId, { conclusion, selectedComments, manualComments, includeTrendsInReport, selectedGraphs, savedKey: savedInterpretationKey });
+    setDraftCount(drafts.size);
+  }, [selectedSampleId, sampleData, interpretationKey, savedInterpretationKey]);
   const batchReportBlockers = useMemo(() => (batch?.muestras || []).filter((sample) => (
     !sample.is_revisado || !sample.has_interpretation
   )), [batch]);
@@ -495,10 +510,6 @@ function InterpretationPage() {
 
   const saveInterpretation = async ({ quiet = false } = {}) => {
     if (!selectedSampleId) return false;
-    if (!interpretationHasContent) {
-      if (!quiet) toast.warning('Agregue una conclusión o al menos un comentario antes de guardar la interpretación.');
-      return false;
-    }
     beginRequest(`Guardando el contenido de ${selectedSampleId}...`);
     setSaving(true);
     try {
@@ -509,6 +520,8 @@ function InterpretationPage() {
         graficas_activas: includeTrendsInReport,
         graficas_seleccionadas: selectedGraphs,
       });
+      interpretationDraftsRef.current.delete(selectedSampleId);
+      setDraftCount(interpretationDraftsRef.current.size);
       if (!quiet) toast.success('Interpretación guardada en esta muestra.');
       setBatch((current) => current ? {
         ...current,
@@ -526,6 +539,112 @@ function InterpretationPage() {
       console.error(error);
       toast.error(error?.response?.data?.detail || 'No se pudo guardar la interpretación.');
       return false;
+    } finally {
+      setSaving(false);
+      endRequest();
+    }
+  };
+
+  const saveAllInterpretations = async () => {
+    const entries = [...interpretationDraftsRef.current.entries()];
+    if (!entries.length) return toast.info('No hay cambios pendientes de interpretación.');
+    beginRequest(`Guardando ${entries.length} interpretaciones...`);
+    setSaving(true);
+    const saved = [];
+    const failed = [];
+    try {
+      for (const [id, draft] of entries) {
+        try {
+          await reviewInterpretationService.saveInterpretationSample(id, {
+            conclusion: draft.conclusion, comentarios_predefinidos: draft.selectedComments,
+            comentarios_manuales: draft.manualComments, graficas_activas: draft.includeTrendsInReport,
+            graficas_seleccionadas: draft.selectedGraphs,
+          });
+          interpretationDraftsRef.current.delete(id);
+          sampleCacheRef.current.delete(id);
+          saved.push(id);
+        } catch (error) {
+          failed.push(`${id}: ${error?.response?.data?.detail || 'no se pudo guardar'}`);
+        }
+      }
+      setDraftCount(interpretationDraftsRef.current.size);
+      setBatch((current) => current ? { ...current, muestras: (current.muestras || []).map((sample) => saved.includes(sample.id) ? { ...sample, has_interpretation: true } : sample) } : current);
+      if (saved.includes(selectedSampleId)) await loadSample(selectedSampleId, { force: true, silent: true });
+      if (saved.length) toast.success(`Se guardaron ${saved.length} interpretaciones.`);
+      if (failed.length) toast.error(`Quedaron sin guardar: ${failed.join(' · ')}`, { autoClose: false });
+    } finally {
+      setSaving(false);
+      endRequest();
+    }
+  };
+
+  const preparePendingInterpretations = async () => {
+    if (draftCount || interpretationHasUnsavedChanges) {
+      toast.warning('Guarde primero los cambios de interpretación pendientes.');
+      return;
+    }
+    const confirmed = await appDialog.confirm(
+      'Se guardarán las interpretaciones aún no guardadas de las muestras revisadas, con los comentarios técnicos configurados y sin conclusión ni comentarios manuales. Las que ya tienen contenido se conservarán. Las muestras sin revisar o con resultados invalidados se omitirán.',
+      { title: 'Guardar interpretaciones del lote', confirmLabel: 'Guardar pendientes', cancelLabel: 'Cancelar' }
+    );
+    if (!confirmed) return;
+    beginRequest('Guardando las interpretaciones pendientes del lote...');
+    setSaving(true);
+    try {
+      const result = await reviewInterpretationService.preparePendingInterpretations(batchId);
+      sampleCacheRef.current.clear();
+      await loadBatch(batchId);
+      if (selectedSampleId) await loadSample(selectedSampleId, { force: true, silent: true });
+      toast.success(`${result.guardadas} interpretaciones guardadas. ${result.omitidas} muestras omitidas.`);
+    } catch (error) {
+      toast.error(error?.response?.data?.detail || 'No se pudieron guardar las interpretaciones del lote.');
+    } finally {
+      setSaving(false);
+      endRequest();
+    }
+  };
+
+  const downloadInterpretationTemplate = async () => {
+    try {
+      const response = await reviewInterpretationService.downloadInterpretationTemplate(batchId);
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `interpretaciones_${batchId}.xlsx`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(error?.response?.data?.detail || 'No se pudo descargar la plantilla de interpretaciones.');
+    }
+  };
+
+  const importInterpretations = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (interpretationDraftsRef.current.size || (sampleData && savedInterpretationKey && interpretationKey !== savedInterpretationKey)) {
+      toast.warning('Guarde las interpretaciones pendientes antes de importar.');
+      return;
+    }
+    if (!await appDialog.confirm('Se actualizarán los comentarios manuales y las conclusiones que estén diligenciados en el archivo. Las celdas vacías conservarán el contenido actual.', {
+      title: 'Importar interpretaciones',
+      confirmLabel: 'Importar archivo',
+      cancelLabel: 'Cancelar',
+      tone: 'warning',
+    })) return;
+    setInterpretationImportErrors([]);
+    beginRequest('Validando y guardando las interpretaciones...');
+    setSaving(true);
+    try {
+      const result = await reviewInterpretationService.importInterpretations(batchId, file);
+      sampleCacheRef.current.clear();
+      setBatch(await reviewInterpretationService.getInterpretationBatch(batchId));
+      if (selectedSampleId) await loadSample(selectedSampleId, { force: true, silent: true });
+      toast.success(result.detail);
+    } catch (error) {
+      const detail = error?.response?.data?.detail || 'No se pudo importar el archivo.';
+      setInterpretationImportErrors([detail, ...(error?.response?.data?.errores || [])]);
+      toast.error(detail);
     } finally {
       setSaving(false);
       endRequest();
@@ -637,6 +756,7 @@ function InterpretationPage() {
       return;
     }
     setReportScope('sample');
+    setSelectedReportSamples([]);
     setResponsable((current) => current || user?.full_name || user?.email || '');
     setSignatureMode(user?.firma_predeterminada ? 'default' : 'draw');
     setSignatureModal(true);
@@ -655,11 +775,19 @@ function InterpretationPage() {
       return;
     }
 
-    if (reportScope !== 'batch' && !await saveInterpretation({ quiet: true })) return;
+    if (reportScope === 'sample' && !await saveInterpretation({ quiet: true })) return;
+    if (reportScope === 'selection' && !selectedReportSamples.length) {
+      toast.warning('Seleccione al menos una muestra.');
+      return;
+    }
+    if (reportScope !== 'sample' && [...interpretationDraftsRef.current.keys()].some((id) => reportScope === 'batch' || selectedReportSamples.includes(id))) {
+      toast.warning('Guarde las interpretaciones pendientes antes de generar los reportes seleccionados.');
+      return;
+    }
 
-    beginRequest(reportScope === 'batch'
-      ? `Generando los reportes de las ${batch?.muestras?.length || 0} muestras...`
-      : `Generando el reporte de ${selectedSampleId}...`);
+    beginRequest(reportScope === 'sample'
+      ? `Generando el reporte de ${selectedSampleId}...`
+      : `Generando ${reportScope === 'selection' ? selectedReportSamples.length : batch?.muestras?.length || 0} reportes...`);
     setSaving(true);
     try {
       // El reporte del lote usa únicamente interpretaciones ya guardadas.
@@ -675,8 +803,11 @@ function InterpretationPage() {
         responsable: responsable || undefined,
       };
       let generatedMessage = '';
-      if (reportScope === 'batch') {
-        const result = await reportsService.generateBatchFromInterpretation(batchId, reportPayload);
+      if (reportScope !== 'sample') {
+        const result = await reportsService.generateBatchFromInterpretation(batchId, {
+          ...reportPayload,
+          ...(reportScope === 'selection' ? { muestras: selectedReportSamples } : {}),
+        });
         generatedMessage = result.detail || `${result.generated || 0} reportes generados.`;
         const reportsBySample = Object.fromEntries((result.reports || []).map((report) => [String(report.muestra), report]));
         setBatch((current) => current ? {
@@ -812,6 +943,9 @@ function InterpretationPage() {
         </div>
 
         <div className="topActions">
+          <button type="button" className="btn secondary" onClick={preparePendingInterpretations} disabled={saving || !batchId}>
+            <Save size={17} /> Guardar pendientes del lote
+          </button>
           <button type="button" className="btn red" onClick={openGenerateReport} disabled={saving || !selectedSampleId}>
             <FileText size={17} /> Generar reporte
           </button>
@@ -822,6 +956,7 @@ function InterpretationPage() {
             items={[
               { label: 'Previsualizar esta muestra', icon: Eye, disabled: saving, onClick: previewReport },
               { label: 'Guardar esta muestra', icon: Save, disabled: saving || !selectedSampleId, onClick: saveInterpretation },
+              { label: `Guardar cambios editados (${draftCount})`, icon: Save, disabled: saving || !draftCount, onClick: saveAllInterpretations },
               { separator: true },
               { label: 'Excel · muestra seleccionada', icon: FileSpreadsheet, disabled: saving || !batchId, onClick: () => downloadResultsExcel('por_muestra_columnas', selectedSampleId) },
               { label: 'Excel · lote en una hoja', icon: FileSpreadsheet, disabled: saving || !batchId, onClick: () => downloadResultsExcel('consolidado') },
@@ -830,6 +965,8 @@ function InterpretationPage() {
           />
         </div>
       </header>
+      <input ref={interpretationFileRef} type="file" accept=".xlsx" hidden onChange={importInterpretations} />
+      {interpretationImportErrors.length > 0 && <div role="alert" style={{ border: '1px solid #ef4444', padding: 12, marginBottom: 12, color: '#fecaca' }}><strong>La importación no se guardó:</strong><ul>{interpretationImportErrors.map((error, index) => <li key={index}>{error}</li>)}</ul></div>}
 
       {batchError ? (
         <section className="interpLoadError" role="alert">
@@ -1143,7 +1280,17 @@ function InterpretationPage() {
                 <input type="radio" name="report-scope" value="batch" checked={reportScope === 'batch'} disabled={!batchCanGenerateReports} onChange={() => setReportScope('batch')} />
                 <span><strong>Todas las muestras del lote</strong><small>{batchCanGenerateReports ? `Genera ${batch?.muestras?.length || 0} reportes individuales` : `Pendientes: ${batchReportBlockers.map((sample) => sample.id).join(', ')}`}</small></span>
               </label>
+              <label className={reportScope === 'selection' ? 'active' : ''}>
+                <input type="radio" name="report-scope" value="selection" checked={reportScope === 'selection'} onChange={() => setReportScope('selection')} />
+                <span><strong>Seleccionar muestras</strong><small>Elija las muestras revisadas con interpretación guardada.</small></span>
+              </label>
             </div>
+            {reportScope === 'selection' ? <div style={{ maxHeight: 180, overflowY: 'auto', margin: '10px 0' }}>
+              {(batch?.muestras || []).map((sample) => <label key={sample.id} style={{ display: 'flex', gap: 8, padding: '5px 0' }}>
+                <input type="checkbox" disabled={!sample.is_revisado || !sample.has_interpretation} checked={selectedReportSamples.includes(sample.id)} onChange={(event) => setSelectedReportSamples((current) => event.target.checked ? [...current, sample.id] : current.filter((id) => id !== sample.id))} />
+                {sample.id}{!sample.is_revisado || !sample.has_interpretation ? ' · pendiente de revisión o interpretación' : ''}
+              </label>)}
+            </div> : null}
             {reportScope === 'batch' ? <p className="scopeHint">Todas ya están revisadas y con la interpretación guardada. Después podrá consolidarlas en PDF o ZIP desde Reportes.</p> : null}
 
             <label className="signatureField">
@@ -1211,7 +1358,7 @@ function InterpretationPage() {
             <div className="modalActions">
               <button type="button" className="btn secondary" onClick={() => setSignatureModal(false)}>Cancelar</button>
               <button type="button" className="btn red" onClick={generateReport} disabled={saving}>
-                <FileText size={16} /> {reportScope === 'batch' ? 'Generar reportes del lote' : 'Generar reporte de esta muestra'}
+                <FileText size={16} /> {reportScope === 'sample' ? 'Generar reporte de esta muestra' : reportScope === 'selection' ? 'Generar reportes seleccionados' : 'Generar reportes del lote'}
               </button>
             </div>
           </div>
@@ -1248,10 +1395,11 @@ function InterpretationPage() {
 
         @media(max-width:1400px){.contentPane{grid-template-columns:1fr}.diagnostic,.resultsLimits,.commentsBox,.trendBox{grid-column:1}.diagnostic{grid-row:auto}}
         .modalOverlay{position:fixed;inset:0;background:rgba(0,0,0,.62);display:grid;place-items:center;z-index:100;padding:20px}
-        .signatureModal{width:min(560px,96vw);border:1px solid #3d3d3d;background:#191b1e;border-radius:12px;box-shadow:0 28px 80px rgba(0,0,0,.55);padding:18px;color:#fff}
+        .signatureModal{width:min(900px,100%);max-height:calc(100dvh - 40px);overflow-y:auto;border:1px solid #3d3d3d;background:#191b1e;border-radius:12px;box-shadow:0 28px 80px rgba(0,0,0,.55);padding:18px;color:#fff}
         .modalHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.modalHead h3{margin:0;font-size:22px}.modalHead button{background:transparent;border:0;color:#fff;font-size:24px;cursor:pointer}
         .modalIntro{color:#c8c8c8;line-height:1.45;margin:0 0 14px}.signatureField{display:grid;gap:6px;margin-bottom:12px}.signatureField span{font-weight:900;color:#e5e7eb}.signatureField input{min-height:40px;border:1px solid #404040;background:#080808;color:#fff;border-radius:8px;padding:0 10px}
-        .reportScope{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:10px}.reportScope label{display:flex;align-items:flex-start;gap:9px;border:1px solid #444;background:#101010;border-radius:9px;padding:11px;cursor:pointer}.reportScope label.active{border-color:#ef232a;background:rgba(127,29,29,.22)}.reportScope input{margin-top:3px;accent-color:#ef232a}.reportScope strong,.reportScope small{display:block}.reportScope small{color:#aeb6c1;margin-top:3px}.scopeHint{border-left:3px solid #eab308;background:rgba(113,63,18,.2);color:#fde68a;padding:9px 10px;margin:0 0 12px;font-size:12px;line-height:1.4}
+        .reportScope{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-bottom:10px}.reportScope label{display:flex;align-items:flex-start;gap:9px;border:1px solid #444;background:#101010;border-radius:9px;padding:11px;cursor:pointer}.reportScope label.active{border-color:#ef232a;background:rgba(127,29,29,.22)}.reportScope input{margin-top:3px;accent-color:#ef232a}.reportScope strong,.reportScope small{display:block}.reportScope small{color:#aeb6c1;margin-top:3px}.scopeHint{border-left:3px solid #eab308;background:rgba(113,63,18,.2);color:#fde68a;padding:9px 10px;margin:0 0 12px;font-size:12px;line-height:1.4}
+        @media(max-width:700px){.reportScope{grid-template-columns:1fr}}
         .reportScope label.disabled{opacity:.5;cursor:not-allowed}.reportVersion{display:block;color:#93c5fd;margin-top:3px}.reportVersion.annulled{color:#fca5a5}
         .signaturePreview{min-height:110px;border:1px dashed #555;border-radius:8px;background:#080808;display:grid;place-items:center;margin:10px 0;color:#aaa}.signaturePreview img{max-width:220px;max-height:105px;object-fit:contain;background:#fff;padding:4px}
         .modalActions{display:flex;justify-content:flex-end;gap:10px;margin-top:14px}

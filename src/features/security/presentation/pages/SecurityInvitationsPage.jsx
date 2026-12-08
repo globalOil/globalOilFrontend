@@ -77,8 +77,12 @@ export default function SecurityInvitationsPage() {
 
   const resend = async (id) => {
     try {
-      await securityService.invitations.resend(id);
-      toast.success('Invitación reenviada.');
+      const invitation = await securityService.invitations.resend(id);
+      if (invitation?.metadata?.email_delivery?.status === 'sent') {
+        toast.success('Invitación reenviada.');
+      } else {
+        toast.error('La nueva invitación quedó creada, pero el correo no se pudo enviar.', { autoClose: false });
+      }
       await load();
     } catch (error) {
       toast.error(getErrorMessage(error, 'No se pudo reenviar la invitación.'));

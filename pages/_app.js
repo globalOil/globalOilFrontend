@@ -29,7 +29,8 @@ const pathsWithoutDefaultLayout = [
   "/users/signUp",
   "/users/forgotPassword",
   "/users/resetPassword",
-  "/users/confirmUser"
+  "/users/confirmUser",
+  "/users/confirmEmailChange"
 ];
 
 function NumericWheelGuard() {

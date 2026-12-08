@@ -35,6 +35,17 @@ export const authService = {
     return data;
   },
 
+  requestEmailChange: async (payload) => {
+    const { data } = await apiClient.post('/users/email-change/request/', payload);
+    return data;
+  },
+
+  confirmEmailChange: async (token) => {
+    await authService.initializeCsrf();
+    const { data } = await apiClient.post('/users/email-change/confirm/', { token }, { _skipSessionExpired: true });
+    return data;
+  },
+
   logout: async () => {
     await authService.initializeCsrf();
     await apiClient.post('/users/logout/');
