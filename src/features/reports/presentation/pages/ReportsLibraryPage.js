@@ -22,6 +22,7 @@ import MetricStrip from '@shared/ui/MetricStrip';
 import OverflowMenu from '@shared/ui/OverflowMenu';
 import Modal from '@shared/ui/Modal';
 import { useAuth } from '@features/auth/presentation/context/AuthContext';
+import { appDialog } from '@shared/ui/AppDialogProvider';
 
 
 const fmt = (value) => {
@@ -47,6 +48,12 @@ const statusClass = (value) => {
   return 'neutral';
 };
 
+const warnNotificationFailure = (notification) => {
+  if (notification?.fallidos || notification?.sin_destinatario) {
+    toast.warning(`La acción se completó, pero hubo ${notification.fallidos || 0} correo(s) fallidos y ${notification.sin_destinatario || 0} reporte(s) sin destinatario.`);
+  }
+};
+
 export default function ReportsPage() {
   const router = useRouter();
   const { hasPermission } = useAuth();
@@ -57,6 +64,7 @@ export default function ReportsPage() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState(null);
+  const [selectedReportIds, setSelectedReportIds] = useState([]);
   const [reportPendingApproval, setReportPendingApproval] = useState(null);
   const [batchPendingSend, setBatchPendingSend] = useState(null);
   const [reportPendingAnnulment, setReportPendingAnnulment] = useState(null);
@@ -146,7 +154,31 @@ export default function ReportsPage() {
     setPage(1);
   }, [filters.muestra, filters.estado, filters.visible_cliente, filters.search, filters.client_id, filters.machine_id, filters.sampling_point_id, filters.fecha_generacion_desde, filters.fecha_generacion_hasta]);
 
-  const updateFilter = (field, value) => setFilters((prev) => ({ ...prev, [field]: value }));
+  const updateFilter = (field, value) => {
+    setSelectedReportIds([]);
+    setFilters((prev) => ({ ...prev, [field]: value }));
+  };
+  const processSelectedReports = async (action) => {
+    if (!selectedReportIds.length) return;
+    const verb = action === 'approve-publish' ? 'aprobar y publicar' : action === 'approve' ? 'aprobar' : 'publicar';
+    if (!await appDialog.confirm(`Se van a ${verb} ${selectedReportIds.length} reporte(s) seleccionados.`, {
+      title: action === 'approve-publish' ? 'Aprobar y publicar reportes' : action === 'approve' ? 'Aprobar reportes' : 'Publicar reportes',
+      confirmLabel: action === 'approve-publish' ? 'Aprobar y publicar' : action === 'approve' ? 'Aprobar reportes' : 'Publicar reportes',
+      cancelLabel: 'Cancelar',
+    })) return;
+    setActionBusy({ message: `Procesando ${selectedReportIds.length} reportes...` });
+    try {
+      const result = await reportsService.bulkAction(action, selectedReportIds);
+      toast.success(result.detail);
+      warnNotificationFailure(result.notificacion);
+      setSelectedReportIds([]);
+      await loadReports();
+    } catch (error) {
+      toast.error(error?.response?.data?.detail || 'No se pudieron procesar los reportes seleccionados.');
+    } finally {
+      setActionBusy(null);
+    }
+  };
   const pageSize = 10;
   const reportRows = data.results || [];
   const sortedRows = useMemo(() => [...reportRows].sort((a, b) => {
@@ -243,8 +275,9 @@ export default function ReportsPage() {
     setActionBusy({ id: report.id, message: `Aprobando el reporte de ${report.muestra_id}...` });
 
     try {
-      await reportsService.approve(report.id);
+      const result = await reportsService.approve(report.id);
       toast.success(`Reporte de ${report.muestra_id} aprobado.`);
+      warnNotificationFailure(result.notificacion);
       await loadReports();
     } catch (error) {
       console.error(error);
@@ -296,8 +329,9 @@ export default function ReportsPage() {
         await reportsService.unpublishClient(report.id);
         toast.success('Reporte oculto para el cliente.');
       } else {
-        await reportsService.publishClient(report.id);
+        const result = await reportsService.publishClient(report.id);
         toast.success('Reporte visible para el cliente.');
+        warnNotificationFailure(result.notificacion);
       }
       await loadReports();
     } catch (error) {
@@ -436,6 +470,14 @@ export default function ReportsPage() {
         ) : null}
 
         <section className="go-card reports-table-card">
+          {(hasPermission('reportes.aprobar') || hasPermission('reportes.publicar_cliente')) && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', padding: 12 }}>
+            <button type="button" className="go-ghost" onClick={() => setSelectedReportIds(sortedRows.map((report) => report.id))}>Seleccionar resultados filtrados</button>
+            <button type="button" className="go-ghost" onClick={() => setSelectedReportIds([])}>Limpiar selección</button>
+            <span>{selectedReportIds.length} seleccionados</span>
+            {hasPermission('reportes.aprobar') && <button type="button" className="go-ghost" disabled={!selectedReportIds.length || Boolean(actionBusy)} onClick={() => processSelectedReports('approve')}>Aprobar seleccionados</button>}
+            {hasPermission('reportes.publicar_cliente') && <button type="button" className="go-ghost" disabled={!selectedReportIds.length || Boolean(actionBusy)} onClick={() => processSelectedReports('publish')}>Publicar seleccionados</button>}
+            {hasPermission('reportes.aprobar') && hasPermission('reportes.publicar_cliente') && <button type="button" className="go-primary" disabled={!selectedReportIds.length || Boolean(actionBusy)} onClick={() => processSelectedReports('approve-publish')}>Aprobar y publicar seleccionados</button>}
+          </div>}
           <DataTable
             data={sortedRows}
             pagination
@@ -446,6 +488,7 @@ export default function ReportsPage() {
             defaultSort={{ field: 'fecha_generacion', order: 'desc' }}
             emptyMessage="No hay reportes con los filtros actuales."
             columns={[
+              { id: 'seleccion', label: 'Elegir', sortable: false, searchable: false, width: 70, render: (report) => <input aria-label={`Seleccionar reporte ${report.consecutivo} versión ${report.version}`} type="checkbox" checked={selectedReportIds.includes(report.id)} onClick={(event) => event.stopPropagation()} onChange={(event) => setSelectedReportIds((current) => event.target.checked ? [...current, report.id] : current.filter((id) => id !== report.id))} /> },
               { id: 'consecutivo', label: 'Consecutivo', mobileTitle: true, minWidth: 145, render: (report) => <div><strong>{report.consecutivo}</strong><small>v{report.version}</small></div> },
               { id: 'empresa_nombre', label: 'Empresa', minWidth: 150, render: (report) => report.empresa_nombre || '-' },
               { id: 'lote_id', label: 'Lote', minWidth: 120, render: (report) => report.lote_id || '-' },

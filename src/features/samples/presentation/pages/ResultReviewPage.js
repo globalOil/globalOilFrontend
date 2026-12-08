@@ -178,14 +178,15 @@ const getChangeKind = (item) => {
   return 'Corrección de resultado';
 };
 
-const getSampleTests = (batch, sampleId) => (batch?.sample_tests || []).filter((item) => item.muestra === sampleId);
-
 function ReviewResultsPage() {
   const router = useRouter();
   const [batches, setBatches] = useState([]);
   const [selectedBatchId, setSelectedBatchId] = useState('');
   const [batch, setBatch] = useState(null);
   const [selectedSampleId, setSelectedSampleId] = useState('');
+  const [selectedTests, setSelectedTests] = useState([]);
+  const [loadingSample, setLoadingSample] = useState(false);
+  const [batchRevision, setBatchRevision] = useState(0);
   const [search, setSearch] = useState('');
   const [samplePickerOpen, setSamplePickerOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -253,8 +254,8 @@ function ReviewResultsPage() {
       setBatch(data);
       const querySample = router.query?.muestra ? String(router.query.muestra) : '';
       const firstPending = data.muestras?.find((sample) => !sample.is_revisado);
-      const selected = data.muestras?.find((sample) => sample.id === querySample) || firstPending || data.muestras?.[0];
-      setSelectedSampleId(selected?.id || '');
+      setSelectedSampleId((current) => data.muestras?.find((sample) => sample.id === current)?.id || data.muestras?.find((sample) => sample.id === querySample)?.id || firstPending?.id || data.muestras?.[0]?.id || '');
+      setBatchRevision((value) => value + 1);
     } catch (error) {
       console.error(error);
       toast.error('No se pudo cargar el lote seleccionado.');
@@ -276,7 +277,17 @@ function ReviewResultsPage() {
   }, [batch, search]);
 
   const selectedSample = useMemo(() => (batch?.muestras || []).find((sample) => sample.id === selectedSampleId), [batch, selectedSampleId]);
-  const selectedTests = useMemo(() => getSampleTests(batch, selectedSampleId), [batch, selectedSampleId]);
+  useEffect(() => {
+    if (!selectedBatchId || !selectedSampleId || batch?.id !== selectedBatchId) return undefined;
+    let active = true;
+    setSelectedTests([]);
+    setLoadingSample(true);
+    reviewInterpretationService.getReviewSample(selectedBatchId, selectedSampleId)
+      .then((data) => { if (active) setSelectedTests(data.sample_tests || []); })
+      .catch(() => { if (active) toast.error('No se pudieron cargar los ensayos de la muestra.'); })
+      .finally(() => { if (active) setLoadingSample(false); });
+    return () => { active = false; };
+  }, [selectedBatchId, selectedSampleId, batch?.id, batchRevision]);
   useEffect(() => {
     setSampleRulesOpen(false);
   }, [selectedSampleId]);
@@ -514,7 +525,7 @@ function ReviewResultsPage() {
               minWidth={980}
               density="comfortable"
               mobileCards={false}
-              emptyMessage="Seleccione una muestra con resultados."
+              emptyMessage={loadingSample ? 'Cargando ensayos de la muestra...' : 'Seleccione una muestra con resultados.'}
               columns={[
                 {
                   id: 'ensayo',

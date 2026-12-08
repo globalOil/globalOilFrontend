@@ -116,6 +116,11 @@ export const reportsService = {
     return data;
   },
 
+  async bulkAction(action, ids) {
+    const { data } = await apiClient.post(`${BASE_URL}bulk-${action}/`, { reportes: ids });
+    return data;
+  },
+
   async publishClient(id) {
     const { data } = await apiClient.post(`${BASE_URL}${id}/publish-client/`);
     return data;

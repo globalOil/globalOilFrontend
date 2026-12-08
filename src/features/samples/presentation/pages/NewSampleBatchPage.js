@@ -622,6 +622,24 @@ const NuevoLoteMuestrasPage = () => {
 
         const updated = { ...muestra, [field]: value };
 
+        if (field === "lubricante_catalogo" && value) {
+          const lubricant = lubricantes.find((item) => String(item.id) === String(value));
+          if (lubricant) {
+            updated.fabricante = lubricant.fabricante || "";
+            updated.referencia_marca = lubricant.referencia || "";
+          }
+        }
+
+        if (field === "fabricante" || field === "referencia_marca") {
+          const normalize = (text) => (text || "").trim().toLocaleLowerCase();
+          const match = lubricantes.find((item) =>
+            normalize(item.fabricante) === normalize(updated.fabricante) &&
+            normalize(item.referencia) === normalize(updated.referencia_marca) &&
+            normalize(updated.referencia_marca)
+          );
+          updated.lubricante_catalogo = match ? String(match.id) : "";
+        }
+
         if (field === "condicion" && value === "nueva") {
           updated.equipo_modo = "catalogo";
           updated.referencia_equipo = "";
@@ -1543,13 +1561,23 @@ const MuestraRow = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Field label="Lubricante registrado">
+              <select value={muestra.lubricante_catalogo} onChange={(e) => updateMuestra(index, "lubricante_catalogo", e.target.value)} className="input-dark">
+                <option value="">Seleccione un lubricante</option>
+                {lubricantes.map((item) => <option key={item.id} value={item.id}>{item.fabricante} · {item.referencia}</option>)}
+              </select>
+            </Field>
             <Field label="Fabricante">
               <input
                 value={muestra.fabricante}
                 onChange={(e) => updateMuestra(index, "fabricante", e.target.value)}
                 className="input-dark"
-                placeholder="Ingrese el fabricante"
+                list={`fabricantes-${muestra.tempId}`}
+                placeholder="Escriba o seleccione un fabricante"
               />
+              <datalist id={`fabricantes-${muestra.tempId}`}>
+                {[...new Set(lubricantes.map((item) => item.fabricante).filter(Boolean))].map((name) => <option key={name} value={name} />)}
+              </datalist>
             </Field>
 
             <Field label="Referencia / marca" error={getError("referencia_marca")}>
@@ -1557,14 +1585,12 @@ const MuestraRow = ({
                 value={muestra.referencia_marca}
                 onChange={(e) => updateMuestra(index, "referencia_marca", e.target.value)}
                 className="input-dark"
-                placeholder="Ingrese la referencia del lubricante"
+                list={`referencias-${muestra.tempId}`}
+                placeholder="Escriba o seleccione una referencia"
               />
-            </Field>
-            <Field label="Lubricante registrado">
-              <select value={muestra.lubricante_catalogo} onChange={(e) => { const item = lubricantes.find((entry) => String(entry.id) === e.target.value); updateMuestra(index, "lubricante_catalogo", e.target.value); if (item) { updateMuestra(index, "fabricante", item.fabricante); updateMuestra(index, "referencia_marca", item.referencia); } }} className="input-dark">
-                <option value="">Seleccione un lubricante</option>
-                {lubricantes.map((item) => <option key={item.id} value={item.id}>{item.fabricante} · {item.referencia}</option>)}
-              </select>
+              <datalist id={`referencias-${muestra.tempId}`}>
+                {[...new Set(lubricantes.filter((item) => !muestra.fabricante.trim() || (item.fabricante || "").trim().toLocaleLowerCase() === muestra.fabricante.trim().toLocaleLowerCase()).map((item) => item.referencia).filter(Boolean))].map((name) => <option key={name} value={name} />)}
+              </datalist>
             </Field>
             {isUsada && <Field label="Frecuencia de cambio para esta muestra"><div className="grid grid-cols-[1fr_110px] gap-2"><input type="number" min="0" value={muestra.frecuencia_cambio_muestra} onChange={(e) => updateMuestra(index, "frecuencia_cambio_muestra", e.target.value)} className="input-dark" placeholder="Predeterminada del punto" /><select value={muestra.unidad_frecuencia_cambio_muestra} onChange={(e) => updateMuestra(index, "unidad_frecuencia_cambio_muestra", e.target.value)} className="input-dark"><option value="horas">Horas</option><option value="dias">Días</option><option value="meses">Meses</option></select></div></Field>}
             {isUsada && <Field label="Frecuencia de análisis para esta muestra"><div className="grid grid-cols-[1fr_110px] gap-2"><input type="number" min="0" value={muestra.frecuencia_analisis_muestra} onChange={(e) => updateMuestra(index, "frecuencia_analisis_muestra", e.target.value)} className="input-dark" placeholder="Predeterminada del punto" /><select value={muestra.unidad_frecuencia_analisis_muestra} onChange={(e) => updateMuestra(index, "unidad_frecuencia_analisis_muestra", e.target.value)} className="input-dark"><option value="horas">Horas</option><option value="dias">Días</option><option value="meses">Meses</option></select></div></Field>}

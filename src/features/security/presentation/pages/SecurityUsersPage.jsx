@@ -62,6 +62,9 @@ export default function SecurityUsersPage() {
   const [selectedUser, setSelectedUser] = useState(null);
   const [reason, setReason] = useState('');
   const [editForm, setEditForm] = useState({ first_name: '', last_name: '', phone: '', empresa: '', role: '', home_path: '', data_scope_override: '' });
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [emailPassword, setEmailPassword] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
   const [scopeAssignments, setScopeAssignments] = useState([]);
   const [assignedCompanyIds, setAssignedCompanyIds] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -171,8 +174,12 @@ export default function SecurityUsersPage() {
         payload.empresa = inviteForm.empresa;
         payload.company = inviteForm.empresa;
       }
-      await securityService.invitations.create(payload);
-      toast.success('Invitación enviada.');
+      const invitation = await securityService.invitations.create(payload);
+      if (invitation?.metadata?.email_delivery?.status === 'sent') {
+        toast.success('Invitación enviada.');
+      } else {
+        toast.error('La invitación quedó creada, pero el correo no se pudo enviar. Puede reenviarla desde Invitaciones.', { autoClose: false });
+      }
       setDrawer(null);
       await load();
     } catch (error) {
@@ -189,14 +196,19 @@ export default function SecurityUsersPage() {
       if (action === 'restore') await securityService.users.restoreWrite(selectedUser.id);
       if (action === 'deactivate') await securityService.users.deactivate(selectedUser.id, reason);
       if (action === 'reactivate') await securityService.users.reactivate(selectedUser.id);
+      let invitation;
       if (action === 'reinvite') {
-        await securityService.users.reinvite(selectedUser.id, {
+        invitation = await securityService.users.reinvite(selectedUser.id, {
           empresa: getNumericId(selectedUser.empresa_id, selectedUser.empresa, selectedUser.profile?.empresa_id, selectedUser.profile?.empresa),
           role: getNumericId(selectedUser.profile?.role, selectedUser.profile?.role_id, selectedUser.security_role),
           is_company_admin: Boolean(selectedUser.profile?.is_company_admin),
         });
       }
-      toast.success('Acción aplicada.');
+      if (action === 'reinvite' && invitation?.metadata?.email_delivery?.status !== 'sent') {
+        toast.error('La invitación quedó creada, pero el correo no se pudo enviar. Puede reenviarla desde Invitaciones.', { autoClose: false });
+      } else {
+        toast.success(action === 'reinvite' ? 'Invitación reenviada.' : 'Acción aplicada.');
+      }
       setDrawer(null);
       setSelectedUser(null);
       setReason('');
@@ -220,6 +232,8 @@ export default function SecurityUsersPage() {
 
   const openEdit = (item) => {
     setSelectedUser(item);
+    setNewUserEmail('');
+    setEmailPassword('');
     const override = item.data_scope_override || '';
     setEditForm({
       first_name: item.first_name || '',
@@ -265,12 +279,16 @@ export default function SecurityUsersPage() {
       }
       const previousCompany = getNumericId(selectedUser.empresa_id, selectedUser.empresa, selectedUser.company, selectedUser.profile?.empresa_id, selectedUser.profile?.empresa);
       if (global && editForm.empresa && editForm.empresa !== previousCompany) {
-        await securityService.users.reinvite(selectedUser.id, {
+        const invitation = await securityService.users.reinvite(selectedUser.id, {
           empresa: editForm.empresa,
           role: editForm.role,
           is_company_admin: Boolean(selectedUser.profile?.is_company_admin),
         });
-        toast.success('Datos actualizados. El cambio de empresa quedará activo cuando el usuario acepte la invitación.');
+        if (invitation?.metadata?.email_delivery?.status === 'sent') {
+          toast.success('Datos actualizados. El cambio de empresa quedará activo cuando el usuario acepte la invitación.');
+        } else {
+          toast.error('Los datos se actualizaron y la invitación quedó creada, pero el correo no se pudo enviar. El cambio de empresa aún no está activo.', { autoClose: false });
+        }
       } else {
         const profileId = getNumericId(selectedUser.profile?.id, selectedUser.company_profile?.id);
         if (profileId && editForm.role) await securityService.userProfiles.update(profileId, { role: editForm.role });
@@ -281,6 +299,19 @@ export default function SecurityUsersPage() {
     } catch (error) {
       toast.error(getErrorMessage(error, 'No se pudo actualizar el usuario.'));
     }
+  };
+
+  const requestEmailChange = async () => {
+    if (!newUserEmail.trim()) return toast.warning('Ingrese el nuevo correo.');
+    setEmailBusy(true);
+    try {
+      const response = await securityService.users.requestEmailChange(selectedUser.id, newUserEmail.trim(), emailPassword);
+      setNewUserEmail('');
+      setEmailPassword('');
+      toast.success(response.detail);
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'No se pudo solicitar el cambio de correo.'));
+    } finally { setEmailBusy(false); }
   };
 
   return (
@@ -436,6 +467,7 @@ export default function SecurityUsersPage() {
             <div className={s.field}><label>Nombre</label><input className={s.input} value={editForm.first_name} onChange={(e) => setEditForm((p) => ({ ...p, first_name: e.target.value }))} /></div>
             <div className={s.field}><label>Apellido</label><input className={s.input} value={editForm.last_name} onChange={(e) => setEditForm((p) => ({ ...p, last_name: e.target.value }))} /></div>
             <div className={s.field}><label>Teléfono</label><input className={s.input} value={editForm.phone} onChange={(e) => setEditForm((p) => ({ ...p, phone: e.target.value }))} /></div>
+            {global && <div className={s.field}><label>Cambiar correo de acceso</label><input className={s.input} type="email" value={newUserEmail} onChange={(event) => setNewUserEmail(event.target.value)} placeholder="Nuevo correo" /><span className={s.help}>El cambio se aplicará cuando se confirme el enlace enviado a la nueva dirección.</span>{String(selectedUser?.id) === String(user?.id) && <input className={s.input} type="password" value={emailPassword} onChange={(event) => setEmailPassword(event.target.value)} placeholder="Contraseña actual" autoComplete="current-password" />}<button type="button" className={s.buttonSecondary} disabled={emailBusy} onClick={requestEmailChange}>{emailBusy ? 'Enviando...' : 'Enviar enlace de confirmación'}</button></div>}
             {global ? <div className={s.field}><label>Empresa</label><select className={s.select} value={editForm.empresa} onChange={(e) => setEditForm((p) => ({ ...p, empresa: e.target.value }))}>{companies.map((company) => <option key={company.id} value={company.id}>{getName(company)}</option>)}</select><span className={s.help}>Cambiar la empresa genera una invitación y solo se aplica cuando el usuario la acepta.</span></div> : null}
             <div className={s.field}><label>Rol</label><select className={s.select} value={editForm.role} onChange={(e) => setEditForm((p) => ({ ...p, role: e.target.value }))}><option value="">Seleccione rol</option>{editRoles.map((role) => <option key={role.id} value={role.id}>{role.nombre || role.name || role.code}</option>)}</select><span className={s.help}>Se muestran los roles compatibles con la empresa actual del usuario.</span></div>
             {global ? <div className={s.field}><label>Alcance de datos</label><select className={s.select} value={editForm.data_scope_override} onChange={(e) => setEditForm((p) => ({ ...p, data_scope_override: e.target.value }))}>{DATA_SCOPE_OPTIONS.map((option) => <option key={option.value || 'inherit'} value={option.value}>{option.value ? option.label : `Heredar del rol (${selectedUser?.effective_data_scope || selectedUser?.profile?.role_data_scope || 'OWN_COMPANY'})`}</option>)}</select><span className={s.help}>Una excepción por usuario tiene prioridad sobre el alcance definido en su rol.</span></div> : null}

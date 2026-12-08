@@ -208,7 +208,7 @@ const BulkSamplesExcelTab = ({ form, state, onStateChange, onUseRows }) => {
           </div>
           <h3 className="font-bold text-lg">2. Subir y validar</h3>
           <p className="text-sm text-gray-400 mt-2">
-            Solo se aceptan plantillas generadas por el sistema. El backend valida token, estructura, columnas y catálogos.
+            Complete la plantilla descargada, conserve sus encabezados y use las listas disponibles. Guárdela como .xlsx y súbala para revisar los errores antes de continuar.
           </p>
 
           <div className="mt-4 flex flex-col md:flex-row gap-3">
@@ -226,7 +226,7 @@ const BulkSamplesExcelTab = ({ form, state, onStateChange, onUseRows }) => {
                   return;
                 }
                 if (file && file.size > MAX_EXCEL_SIZE_BYTES) {
-                  toast.warning("El archivo supera el tama?o m?ximo permitido de 10 MB.");
+                  toast.warning("El archivo supera el tamaño máximo permitido de 10 MB.");
                   e.target.value = "";
                   patchState({ selectedFile: null, preview: null, appliedRowsCount: 0 });
                   return;

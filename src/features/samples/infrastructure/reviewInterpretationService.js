@@ -13,7 +13,12 @@ export const reviewInterpretationService = {
   },
 
   async getReviewBatch(loteId) {
-    const { data } = await apiClient.get(`/lubrication/review-results/batches/${loteId}/`);
+    const { data } = await apiClient.get(`/lubrication/review-results/batches/${loteId}/`, { params: { resumen: 1 }, timeout: 60000 });
+    return data;
+  },
+
+  async getReviewSample(loteId, sampleId) {
+    const { data } = await apiClient.get(`/lubrication/review-results/batches/${loteId}/samples/${sampleId}/`, { timeout: 60000 });
     return data;
   },
 
@@ -55,6 +60,22 @@ export const reviewInterpretationService = {
 
   async saveInterpretationSample(sampleId, payload) {
     const { data } = await apiClient.patch(`/lubrication/interpretation/samples/${sampleId}/`, payload);
+    return data;
+  },
+
+  async preparePendingInterpretations(loteId) {
+    const { data } = await apiClient.post(`/lubrication/interpretation/batches/${loteId}/prepare-pending/`, {}, { timeout: 120000 });
+    return data;
+  },
+
+  async downloadInterpretationTemplate(loteId) {
+    return apiClient.get(`/lubrication/interpretation/batches/${loteId}/excel-template/`, { responseType: 'blob' });
+  },
+
+  async importInterpretations(loteId, file) {
+    const form = new FormData();
+    form.append('file', file);
+    const { data } = await apiClient.post(`/lubrication/interpretation/batches/${loteId}/excel-import/`, form, { timeout: 120000 });
     return data;
   },
 

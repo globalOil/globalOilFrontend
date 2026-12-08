@@ -15,7 +15,7 @@ import { resolveHomeRoute } from '@features/auth/application/homeRoute';
 const AuthContext = createContext(null);
 const PUBLIC_ROUTES = [
   '/', '/formularioGoogleSheets', '/users/login', '/users/signUp',
-  '/users/forgotPassword', '/users/resetPassword', '/self-management', '/users/confirmUser',
+  '/users/forgotPassword', '/users/resetPassword', '/self-management', '/users/confirmUser', '/users/confirmEmailChange',
 ];
 
 export function AuthProvider({ children }) {

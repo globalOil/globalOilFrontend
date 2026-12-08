@@ -775,6 +775,22 @@
   border: 1px solid #4b4e57;
   border-radius: 50%;
 }
+.matrixTopScroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.ruleError input:not([type='checkbox']),
+.ruleError select {
+  border-color: #ef4444 !important;
+}
+
+.ruleError small[role='alert'] {
+  display: block;
+  margin-top: 6px;
+  color: #fca5a5;
+}
+
 .tableWrap {
   overflow: auto;
   border: 1px solid rgba(255,255,255,.07);

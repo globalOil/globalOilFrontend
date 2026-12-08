@@ -20,7 +20,7 @@ export const resultEntryService = {
   },
 
   async getBatch(loteId) {
-    const { data } = await apiClient.get(`${BASE_URL}batches/${loteId}/`);
+    const { data } = await apiClient.get(`${BASE_URL}batches/${loteId}/`, { params: { resumen: 1 }, timeout: 60000 });
     return data;
   },
 
@@ -50,6 +50,7 @@ export const resultEntryService = {
     return apiClient.get(`${BASE_URL}excel/template/`, {
       params: { lote: loteId, modo: mode },
       responseType: 'blob',
+      timeout: 120000,
     });
   },
 
@@ -61,6 +62,7 @@ export const resultEntryService = {
         ...(sampleId ? { muestra: sampleId } : {}),
       },
       responseType: 'blob',
+      timeout: 120000,
     });
   },
 

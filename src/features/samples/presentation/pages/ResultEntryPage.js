@@ -14,6 +14,7 @@ import {
 import { toast } from 'react-toastify';
 
 import { resultEntryService } from '@features/samples/infrastructure/resultEntryService';
+import { appDialog } from '@shared/ui/AppDialogProvider';
 import technicalConfigService from '@features/technical-config/infrastructure/technicalConfigService';
 import withRequiredPermissions from '@features/auth/presentation/withRequiredPermissions';
 
@@ -129,6 +130,7 @@ function ResultEntryPage() {
   const [formData, setFormData] = useState(null);
   const [valueMap, setValueMap] = useState({});
   const [observaciones, setObservaciones] = useState('');
+  const [allowPartial, setAllowPartial] = useState(false);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadingBatch, setLoadingBatch] = useState(false);
@@ -225,6 +227,7 @@ function ResultEntryPage() {
       setFormData(cached.formData);
       setValueMap(cached.valueMap);
       setObservaciones(cached.observaciones);
+      setAllowPartial(cached.allowPartial);
       setExecutionConfig(cached.executionConfig);
       return;
     }
@@ -241,6 +244,7 @@ function ResultEntryPage() {
         formData: data,
         valueMap: { ...normalizeValueMap(data.current_result), ...importedValueMap },
         observaciones: data.current_result?.observaciones || '',
+        allowPartial: data.current_result?.payload?.permitir_resultados_parciales === true,
         executionConfig: {
           equipo_prueba: data.prueba_muestra?.equipo_configurado || data.prueba_muestra?.equipo_configurado_info?.id || '',
           metodo_equipo: data.prueba_muestra?.metodo_configurado || data.prueba_muestra?.metodo_configurado_info?.id || '',
@@ -253,6 +257,7 @@ function ResultEntryPage() {
       setFormData(data);
       setValueMap(draft.valueMap);
       setObservaciones(draft.observaciones);
+      setAllowPartial(draft.allowPartial);
       setExecutionConfig(draft.executionConfig);
     } catch (error) {
       console.error(error);
@@ -355,8 +360,10 @@ function ResultEntryPage() {
 
   const canReview = stats.total > 0 && stats.completadas === stats.total;
   const currentFormComplete = useMemo(
-    () => Boolean(formData?.fields?.length) && formData.fields.every((field) => isFilled(valueMap[field.key]?.value)),
-    [formData, valueMap]
+    () => Boolean(formData?.fields?.length) && (allowPartial
+      ? formData.fields.some((field) => isFilled(valueMap[field.key]?.value))
+      : formData.fields.every((field) => isFilled(valueMap[field.key]?.value))),
+    [formData, valueMap, allowPartial]
   );
 
   const updateValue = (key, field, value) => {
@@ -387,6 +394,60 @@ function ResultEntryPage() {
       cached.confirmationKey = null;
       cached.dirty = true;
     }
+  };
+
+  const updateAllowPartial = (value) => {
+    setAllowPartial(value);
+    const cached = formCacheRef.current[String(selectedTestId)];
+    if (cached) {
+      cached.allowPartial = value;
+      cached.confirmationKey = null;
+      cached.dirty = true;
+    }
+  };
+
+  const applyPartialToFilteredSamples = async () => {
+    const selected = (batchDetail?.sample_tests || []).find((item) => String(item.id) === String(selectedTestId));
+    const testId = selected?.prueba?.id;
+    if (!testId) return toast.warning('No se pudo identificar la prueba seleccionada.');
+    const targets = filteredSampleTests.filter((item) => String(item.prueba?.id) === String(testId) && ['pendiente', 'en_proceso'].includes(item.estatus));
+    if (!targets.length) return toast.info('No hay pruebas pendientes o en borrador para esta selección.');
+    const confirmed = await appDialog.confirm(`Se permitirá omitir campos para ${targets.length} prueba(s) de este tipo que coincidan con los filtros. Las pruebas confirmadas no se modificarán. Después deberá guardar los borradores.`, {
+      title: 'Permitir resultados parciales', confirmLabel: 'Aplicar a la selección', cancelLabel: 'Cancelar',
+    });
+    if (!confirmed) return;
+    setSaving(true);
+    const failed = [];
+    try {
+      for (const item of targets) {
+        const key = String(item.id);
+        try {
+          let draft = formCacheRef.current[key];
+          if (!draft) {
+            const data = await resultEntryService.getForm(item.id);
+            const imported = excelPreviewValuesRef.current[key] || [];
+            draft = {
+              formData: data,
+              valueMap: { ...normalizeValueMap(data.current_result), ...Object.fromEntries(imported.map((value) => [value.key, { value: value.value ?? '', observacion: value.observacion || '' }])) },
+              observaciones: data.current_result?.observaciones || '',
+              executionConfig: {
+                equipo_prueba: data.prueba_muestra?.equipo_configurado || data.prueba_muestra?.equipo_configurado_info?.id || '',
+                metodo_equipo: data.prueba_muestra?.metodo_configurado || data.prueba_muestra?.metodo_configurado_info?.id || '',
+              },
+            };
+            formCacheRef.current[key] = draft;
+          }
+          draft.allowPartial = true;
+          draft.confirmationKey = null;
+          draft.dirty = true;
+        } catch {
+          failed.push(item.muestra_id || item.muestra || item.id);
+        }
+      }
+      if (targets.some((item) => String(item.id) === String(selectedTestId)) && formCacheRef.current[String(selectedTestId)]?.allowPartial) setAllowPartial(true);
+      if (targets.length > failed.length) toast.success(`Opción aplicada a ${targets.length - failed.length} prueba(s). Guarde los borradores para conservarla.`);
+      if (failed.length) toast.error(`No se pudieron cargar las pruebas de: ${failed.join(', ')}.`, { autoClose: false });
+    } finally { setSaving(false); }
   };
 
   const updateExecutionConfig = (updater) => {
@@ -426,6 +487,7 @@ function ResultEntryPage() {
       observacion: draft?.valueMap?.[field.key]?.observacion || '',
     })),
     observaciones: draft?.observaciones || '',
+    permitir_resultados_parciales: draft?.allowPartial === true,
     fecha_medicion: new Date().toISOString(),
     equipo_prueba: draft?.executionConfig?.equipo_prueba || null,
     metodo_equipo: draft?.executionConfig?.metodo_equipo || null,
@@ -555,6 +617,10 @@ function ResultEntryPage() {
 
   const confirmAllResults = async () => {
     if (!selectedBatchId) return;
+    if (Object.values(formCacheRef.current).some((draft) => draft?.dirty)) {
+      toast.warning('Hay cambios sin guardar. Guarde los resultados antes de confirmar el lote.');
+      return;
+    }
     setExcelLoadingMessage('Confirmando todos los resultados para revisión...');
     setExcelLoading(true);
     try {
@@ -768,6 +834,11 @@ function ResultEntryPage() {
         </div>
       </header>
 
+      <details style={{ margin: '12px 0', color: '#cbd5e1' }}>
+        <summary>Cómo cargar resultados con Excel</summary>
+        <p>Seleccione el lote y descargue una de sus plantillas desde Excel. Complete los valores en las celdas correspondientes sin cambiar los encabezados; guarde el archivo .xlsx y use «Cargar archivo y validar». Revise la vista previa y los errores, guarde los valores como borradores y después confirme los resultados para enviarlos a revisión.</p>
+      </details>
+
       <section className="lotLine">
         <Field label="Lote">
           {selectedBatchId ? (
@@ -909,6 +980,13 @@ function ResultEntryPage() {
                 </label>
               </div>
 
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 18px', margin: '12px 0' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 360px' }}>
+                  <input type="checkbox" checked={allowPartial} onChange={(event) => updateAllowPartial(event.target.checked)} />
+                  Permitir valores no medidos en esta prueba de la muestra. Los campos vacíos no aparecerán en el reporte.
+                </label>
+                <button type="button" className="btn secondary" disabled={saving} onClick={applyPartialToFilteredSamples}>Aplicar a esta prueba en las muestras filtradas</button>
+              </div>
               <div className="resultTable">
                 <div className="resultRow resultHead">
                   <div>Campo</div>
@@ -960,8 +1038,11 @@ function ResultEntryPage() {
                       <input
                         value={valueMap[field.key]?.observacion ?? ''}
                         onChange={(e) => updateValue(field.key, 'observacion', e.target.value)}
-                        placeholder="Observación"
+                        placeholder="Observación (no es el valor)"
                       />
+                      {isFilled(valueMap[field.key]?.observacion) && !isFilled(valueMap[field.key]?.value) && (
+                        <small style={{ color: '#fbbf24' }}>Ingrese el resultado en la columna Valor.</small>
+                      )}
                     </div>
                   </div>
                 ))}
